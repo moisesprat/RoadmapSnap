@@ -1,6 +1,6 @@
 // The SaaS header (D-02) and the dialogs it opens (D-03): role gating, the workspace select states, the projects
 // dialog count and the project form opening from Add project.
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import SaasHeader from './SaasHeader'
@@ -8,6 +8,31 @@ import { Auth0TestProvider } from '../../test/auth0Stub'
 import type { ProjectRow } from '../../api/client'
 
 const WORKSPACE_ID = '00000000-0000-4000-8000-000000000001'
+
+// The app has no Node type declarations, so the fs module is reached through a dynamic import of a variable.
+const FS_MODULE = 'node:fs'
+const appRoot = decodeURIComponent(import.meta.url.replace(/^file:\/\//, '')).replace(/src\/components\/layout\/[^/]*$/, '')
+
+/** The z-index of the plain `.filter-bar` rule in lite.css (the dark-theme block has none), or NaN when absent. */
+function filterBarZIndex(css: string): number {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const re = /([^{}]+)\{([^{}]*)\}/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(text))) {
+    const selector = m[1].slice(m[1].lastIndexOf(';') + 1).trim()
+    if (selector !== '.filter-bar') continue
+    const z = /z-index:\s*(\d+)/.exec(m[2])
+    if (z) return Number(z[1])
+  }
+  return NaN
+}
+
+let filterBarZ = NaN
+
+beforeAll(async () => {
+  const fs = await import(/* @vite-ignore */ FS_MODULE)
+  filterBarZ = filterBarZIndex(fs.readFileSync(appRoot + '../tokens/lite.css', 'utf8') as string)
+})
 
 function makeProject(id: string, name: string): ProjectRow {
   return {
@@ -64,6 +89,22 @@ describe('SaasHeader', () => {
     expect(header).not.toBeNull()
     expect(header.className).not.toMatch(/sticky|fixed/)
     expect(within(header).getByText('RoadmapSnap')).toBeInTheDocument()
+  })
+
+  it('carries a stacking context above the Lite filter bar so the account menu paints over it', () => {
+    stubMe('editor')
+    const { container } = renderHeader()
+    const header = container.querySelector('header.saas-header') as HTMLElement
+    // A missing z-index in lite.css must fail loudly instead of passing vacuously.
+    expect(Number.isFinite(filterBarZ)).toBe(true)
+    // z-index only applies to a positioned element.
+    expect(header.className).toMatch(/(^|\s)relative(\s|$)/)
+    const z = /(^|\s)z-\[(\d+)\](\s|$)/.exec(header.className)
+    expect(z).not.toBeNull()
+    expect(Number(z![2])).toBeGreaterThan(filterBarZ)
+    // The menu renders inline (no portal), so it inherits the header's stacking context.
+    fireEvent.click(screen.getByRole('button', { name: 'Account menu' }))
+    expect(header.contains(screen.getByRole('menu'))).toBe(true)
   })
 
   it('shows Add project and Manage projects to an editor', async () => {
