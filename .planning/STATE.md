@@ -4,10 +4,10 @@ current_phase: 3
 current_phase_name: Change Engine, Manual Editing & Lite Import
 status: planning
 stopped_at: Phase 02 complete, ready to plan Phase 3
-last_updated: "2026-11-27T19:58:14.025Z"
+last_updated: "2026-11-27T21:23:18.569Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 02 complete, transitioned to Phase 3
-state_head: a03b898342e7814b957e99f9b849ee0413a56881
+state_head: d1cc54fccfc8dc85931f0df14388c7419c0f91a5
 progress:
   total_phases: 7
   completed_phases: 2
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 Phase: 3 — Change Engine, Manual Editing & Lite Import
 Plan: Not started
 Status: Ready to plan
-Last activity: 2026-11-27 — Phase 02 complete, transitioned to Phase 3
+Last activity: 2026-11-27 - Completed quick task 261127-uz3: Fix account menu hidden under Lite filter bar
 
 Progress: [███░░░░░░░] 29%
 
@@ -170,6 +170,12 @@ Open decisions and risks surfaced by research, each tagged with the phase that m
 - [Phase 3]: Ops vocabulary must be fixed before any Phase 5 prompt work; also settle the duplicate task-name policy.
 - [Phase 4]: Auth0 access tokens may carry no `email`/`email_verified`; confirm the Action or `/userinfo` fallback in a real dev tenant. Define the path for users with no email.
 - [Phase 5]: Default monthly cap, unit cost weights and Opus-vs-Sonnet per job are unsourced; they need real token measurements. Re-check model IDs and pricing at implementation time.
+
+### Quick Tasks Completed
+
+| # | Description | Date | Commit | Directory |
+|---|-------------|------|--------|-----------|
+| 261127-uz3 | Fix account menu hidden under Lite filter bar | 2026-11-27 | d1cc54f | [261127-uz3-fix-account-menu-hidden-under-lite-filte](./quick/261127-uz3-fix-account-menu-hidden-under-lite-filte/) |
 
 ## Deferred Items
 
