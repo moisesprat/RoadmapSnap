@@ -1,8 +1,10 @@
 // The thin SaaS header above the Lite area (D-02, UI-SPEC "Header, left to right"): product name, workspace select,
 // flexible space, Manage projects, Add project (editors and admins) and the account menu. It scrolls away with the
 // page on purpose: Lite's .filter-bar pins itself at top: 10px, and a pinned header would cover it or force a
-// different offset, which breaks parity. The project dialogs open from here and never touch the Lite area's view
-// state (D-03).
+// different offset, which breaks parity. The header is `relative z-[110]`: a stacking context above Lite's sticky
+// .filter-bar (z-index 100 in packages/tokens/lite.css), so the account menu dropdown, which is z-50 inside this
+// context, paints over the filter bar. The project dialogs open from here, render in the top layer (native dialog) so
+// the z-index does not affect them, and never touch the Lite area's view state (D-03).
 import { useState } from 'react'
 import type { ProjectRow, WorkspaceSummary } from '../../api/client'
 import { useRole } from '../../hooks/useRole'
@@ -40,7 +42,7 @@ export default function SaasHeader({
   const hasWorkspace = workspaceId !== null
 
   return (
-    <header className="saas-header border-b border-border bg-bg-white text-text-dark">
+    <header className="saas-header relative z-[110] border-b border-border bg-bg-white text-text-dark">
       <div className="mx-auto flex min-h-12 max-w-screen flex-wrap items-center gap-2 px-page py-2 md:h-12 md:flex-nowrap md:py-0">
         <span className="text-18 font-600 leading-tight text-text-dark">RoadmapSnap</span>
         <select
