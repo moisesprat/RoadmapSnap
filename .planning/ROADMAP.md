@@ -128,42 +128,45 @@ Plans:
   4. A viewer sees a read-only UI, and the API rejects the viewer's writes
   5. A user can upload a Lite `config.js` and see a preview with a validation report without the file ever being executed, and on confirm gets a new roadmap that renders identically to Lite for that config
 
-**Plans**: 16 plans
+**Plans**: 19 plans
 
 Plans:
 **Wave 1**
 - [ ] 03-01-PLAN.md — Tracer: op vocabulary (D-22), edit model and applyOps for deliverables and milestone dates with versions, warnings and inverses
-- [ ] 03-02-PLAN.md — V14 groups table, item versions, dependency order, change-set audit; local test-DB wrapper; API image ships core, acorn, ajv
-- [ ] 03-03-PLAN.md — Core positionToDate, milestone marker keys and entityNouns
+- [ ] 03-02-PLAN.md — V14 groups table, item versions, dependency order, change-set audit; local test-DB wrapper; group-aware test helpers
+- [ ] 03-03-PLAN.md — API image and CI ship core, the config schema, acorn and ajv
+- [ ] 03-04-PLAN.md — Core positionToDate, milestone marker keys and entityNouns
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 03-04-PLAN.md — Dependency ops with milestone-level cycle detection, group ops, adapter reads groups and non-filterable settings
-- [ ] 03-05-PLAN.md — Change engine and POST /workspaces/:id/changesets (lock, versions, 409, audit, inverse)
+- [ ] 03-05-PLAN.md — Dependency ops with milestone-level cycle detection, group ops, adapter reads groups and non-filterable settings
+- [ ] 03-06-PLAN.md — Change engine and POST /workspaces/:id/changesets (lock, versions, 409, audit, inverse)
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 03-06-PLAN.md — GET returns the engine snapshot; project write routes retired (D-23); V15 drops group_name; seeds, helpers, adapter on groups
-- [ ] 03-07-PLAN.md — Import core: validateConfig in core, fromLiteConfig/buildLiteImport, Lite-HTML round trip
-- [ ] 03-08-PLAN.md — Side panel tracer, header roles and View only badge, interim modals removed, attribute-only Lite affordances
+- [ ] 03-07-PLAN.md — GET returns the engine snapshot; groups, cycles and delete undo through the DB; seeds, payload helper and adapter on groups
+- [ ] 03-08-PLAN.md — Import core: validateConfig in core, fromLiteConfig/buildLiteImport, Lite-HTML round trip
+- [ ] 03-09-PLAN.md — Side panel tracer (edit and add modes), change-set client and ApiError codes, editor-only Lite-area behavior
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 03-09-PLAN.md — Import API: literal-only acorn evaluator, preview and confirm routes, malicious fixtures, no-exec guard, review triage
-- [ ] 03-10-PLAN.md — Complete deliverable panel: milestones, details, add mode, validation, conflict/deleted/forbidden banners, danger-text token
+- [ ] 03-10-PLAN.md — Project write routes retired (D-23); V15 drops group_name; Phase 2 review triage
+- [ ] 03-11-PLAN.md — Header roles and View only badge, interim modals removed, attribute-only Lite affordances
+- [ ] 03-12-PLAN.md — Complete deliverable panel: milestones, details, add mode, validation, conflict/deleted/forbidden banners, danger-text token
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 03-11-PLAN.md — Undo toast, ConfirmDialog and deliverable delete with full restore
+- [ ] 03-13-PLAN.md — Import API: literal-only acorn evaluator, preview and confirm routes, malicious fixtures, no-exec guard
+- [ ] 03-14-PLAN.md — Undo toast, ConfirmDialog and deliverable delete with full restore
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 03-12-PLAN.md — Dependency picker with From/To milestones and inline loop detection
-- [ ] 03-13-PLAN.md — Groups dialog (add, rename, reorder, delete) and All deliverables dialog
+- [ ] 03-15-PLAN.md — Dependency picker with From/To milestones and inline loop detection
+- [ ] 03-16-PLAN.md — Groups dialog (add, rename, reorder, delete) and All deliverables dialog
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 03-14-PLAN.md — Milestone drag with live tooltip, optimistic drop, rollback and undo
+- [ ] 03-17-PLAN.md — Milestone drag with live tooltip, optimistic drop, rollback and undo
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 03-15-PLAN.md — Import dialog: report, Lite-identical preview, create workspace
+- [ ] 03-18-PLAN.md — Import dialog: report, Lite-identical preview, create workspace
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 03-16-PLAN.md — Parity: import previews vs Lite (frozen today), viewer and editor matrix, real drag and panel checks
+- [ ] 03-19-PLAN.md — Parity: import previews vs Lite (frozen today), viewer and editor matrix, real drag and panel checks
 **Research flag**: Moderate. The ops vocabulary is the central design artifact (it must be fixed before Phase 5 prompt work), plus the revision-based concurrency design and the duplicate task-name policy. Import is standard once the `acorn` literal-only approach is fixed; check the `config_*.js` samples for non-literal syntax. Decide where `WORKFLOW`, `ENTITY_LABELS`, `DASHBOARD_TEXT`, `NON_FILTERABLE_GROUPS` and group order live in the SaaS schema (V7/V9/V12 are the reference mapping).
 **Notes**: Decisions already made: groups become a first-class table, and cycles are rejected at milestone granularity. Import must never use `eval`, `vm` or `new Function` (the repo's `generate-config-seed.mjs` uses `new Function` and must not be copied), and a malicious-fixture test is required.
 **UI hint**: yes
