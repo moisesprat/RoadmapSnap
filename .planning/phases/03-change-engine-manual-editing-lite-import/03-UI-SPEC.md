@@ -1,7 +1,8 @@
 ---
 phase: "03"
 slug: change-engine-manual-editing-lite-import
-status: draft
+status: approved
+reviewed_at: "2026-11-28"
 shadcn_initialized: false
 preset: none
 created: "2026-11-27"
@@ -160,7 +161,7 @@ Label rule carried from Phase 2: the generic labels `Cancel`, `Submit`, `OK`, `C
 | Element | Copy |
 |---------|------|
 | Primary CTA (editors, admins) | `Add deliverable` |
-| Secondary actions (editors, admins) | `Add group` (opens the Groups dialog, name field focused), `Import Lite config` |
+| Secondary actions (editors, admins) | `All deliverables` (opens the All deliverables dialog), `Add group` (opens the Groups dialog, name field focused), `Import Lite config` |
 | Viewer badge (viewers only) | `View only`. `title`: `You can view this roadmap but not change it.` |
 | Empty notice, editors | `This workspace has no deliverables yet. Use Add deliverable to create the first one, or Import Lite config to start from an existing roadmap.` |
 | Empty notice, viewers | `This workspace has no deliverables yet.` |
@@ -282,7 +283,7 @@ Destructive actions in this phase: delete deliverable, delete group. Both open t
 
 ### Header (D-02, D-04)
 
-Left to right: product name `RoadmapSnap`, workspace select, flexible space, then for editors `Import Lite config` (secondary), `Add group` (secondary), `Add deliverable` (primary), or for viewers the `View only` badge; then the user menu. `Manage projects` and `Add project` are removed.
+Left to right: product name `RoadmapSnap`, workspace select, flexible space, then for editors `Import Lite config` (secondary), `All deliverables` (secondary), `Add group` (secondary), `Add deliverable` (primary), or for viewers the `View only` badge; then the user menu. `Manage projects` and `Add project` are removed.
 
 - Buttons are 32px high; primary and secondary styles are Phase 2's (accent fill with white 14px/600; white fill, 1px border, 14px/400). Disabled is 50% opacity.
 - The header stays non-sticky (Lite's `.filter-bar` pins at `top: 10px`). Replace `md:flex-nowrap md:h-12` with `flex-wrap` and `min-h-12`: the header is 48px when everything fits on one row and grows by wrapping when it does not. At 1280px and wider it fits on one row; below that the buttons wrap under the product name. The existing `z-[110]` stacking context stays (quick task 261127-uz3).
@@ -413,7 +414,7 @@ A viewer sees Phase 2's page unchanged plus the `View only` badge. There is no `
 
 ## UI Considerations
 
-Applicable state considerations resolved: 23 covered, 4 backstop, 1 unresolved. The probe over-matches; dismissed items are listed below with reasons.
+Applicable state considerations resolved: 24 covered, 4 backstop, 0 unresolved (user-confirmed 2026-11-28). The probe over-matches; dismissed items are listed below with reasons.
 
 | Category | Element(s) | Status | Resolution / Reason |
 |----------|------------|--------|---------------------|
@@ -444,7 +445,7 @@ Applicable state considerations resolved: 23 covered, 4 backstop, 1 unresolved. 
 | long-text | marker label and drag tooltip with a long milestone short name | 🧪 backstop | Lite's CSS governs the marker; the tooltip is `white-space: nowrap` with `max-width: 240px` and ellipsis. A visual test drags a marker with a 12-character short key. |
 | overflow | header with all editor actions on a narrow viewport | 🧪 backstop | `flex-wrap` and `min-h-12` let the buttons wrap below 1280px; a viewport test at 768px and 1024px asserts no horizontal page scroll and that the filter bar still sticks at 10px. |
 | populated | drag with overlapping markers on one day | 🧪 backstop | The topmost marker is grabbed and the rest are edited from the panel; a test places two markers on one date and asserts exactly one moves. |
-| partial | deliverables with `show_in_timeline` off or hidden by active filters | ⚠ unresolved | They have no row to click, so an editor cannot open them from the timeline. Planner assumption: add a header `All deliverables` dialog (the replacement for `Manage projects`, editors only) with a searchable list, group and an `Edit` action that opens the same panel. It is not designed here because D-01 to D-05 do not cover it; confirm or choose another entry point before planning. |
+| partial | deliverables with `show_in_timeline` off or hidden by active filters | ✅ covered | Editors (not viewers) get a header `All deliverables` button (secondary) that opens a native `<dialog>` (`max-w-lg`, `max-h-[80vh]`, list scrolls) titled `All deliverables ({n})`: a search field filtering by case-insensitive name substring, then one row per deliverable (name truncated with full text in `title`, its group or `No group`, a `Hidden from timeline` 12px note when `show_in_timeline` is off) and an `Edit` button (accessible name `Edit {name}`) that closes the dialog and opens the same side panel. Empty: `No deliverables match "{query}".` It lists every deliverable regardless of Lite-area filters. User-confirmed 2026-11-28. |
 
 **Dismissed (probe over-match, reason recorded):**
 - Header badge and buttons: static labels with no data states beyond disabled-until-workspace, covered in Header.
@@ -474,9 +475,9 @@ Applicable state considerations resolved: 23 covered, 4 backstop, 1 unresolved. 
 
 ## Planner Notes
 
-1. **Open decision: where an editor opens a deliverable that has no row** (see the unresolved UI Considerations row). The recommended default is a header `All deliverables` dialog. Resolve it before plan 1 of the panel work.
-2. **`Add group` opens the Groups dialog.** D-02 asks for an `Add group` header button and D-05 for a groups manager "from the header"; this contract merges them into one surface so the header does not carry five buttons. If the user wants a separate `Manage groups` button, it is an additive change to the header only.
-3. **New token.** `--color-danger-text` (see Color) must land in `tokens.css`, `tokens.js` (`colors`, `colorVarNames`) and the Tailwind map in the same plan that first uses it. A guard test can assert every theme block resolves it.
+1. **Resolved (user, 2026-11-28): deliverables with no row** are opened from a header `All deliverables` dialog (editors only); see the UI Considerations row. It replaces Phase 2's `Manage projects`.
+2. **`Add group` opens the Groups dialog.** D-02 asks for an `Add group` header button and D-05 for a groups manager "from the header"; this contract merges them into one surface so the header does not carry five buttons. User confirmed the merge on 2026-11-28; no separate `Manage groups` button.
+3. **New token.** `--color-danger-text` (see Color) must land in `tokens.css`, `tokens.js` (`colors`, `colorVarNames`) and the Tailwind map in the same plan that first uses it. User-confirmed 2026-11-28: a guard test is required and asserts every one of the eight themes resolves it with at least 4.5:1 contrast for danger text against that theme's `--color-bg-white` and `--color-bg-secondary`.
 4. **Core additions the UI depends on:** an inverse of `calculatePosition` (pixel or percent to ISO day), a pure `entityNouns(workspace)`, and `applyOps` returning structured `warnings` (out-of-order) and `errors` (`CYCLE` with the loop as an ordered `{ name, key }[]`, `DUPLICATE_NAME`) so browser and API render one message.
 5. **Version field on every write.** The panel, the drag, the groups actions and undo all send the loaded versions (D-10). The API returns `code: 'CONFLICT'` with 409 and, for a missing row, 404 with `code: 'NOT_FOUND'`; the UI keys off `code`, not message text.
 6. **Tailwind constants.** Create `layout/chromeClasses.ts` first and migrate `SaasHeader`, `PageStates` and the new components to it. 02-UI-REVIEW's 17/24 came from retyped class strings; the banned-class list in Typography and Spacing is a lint-by-grep check the verifier can run (`rg "text-(xs|sm|base|lg)|font-(medium|bold|normal|semibold)|px-(3|5)|py-(1\.5|3)" packages/app/src/components`).
@@ -489,12 +490,12 @@ Applicable state considerations resolved: 23 covered, 4 backstop, 1 unresolved. 
 
 ## Checker Sign-Off
 
-- [ ] Dimension 1 Copywriting: PASS
-- [ ] Dimension 2 Visuals: PASS
-- [ ] Dimension 3 Color: PASS
-- [ ] Dimension 4 Typography: PASS
-- [ ] Dimension 5 Spacing: PASS
-- [ ] Dimension 6 Registry Safety: PASS
-- [ ] Dimension 7 Inventory Provenance: PASS
+- [x] Dimension 1 Copywriting: FLAG (non-blocking, accepted)
+- [x] Dimension 2 Visuals: PASS
+- [x] Dimension 3 Color: PASS
+- [x] Dimension 4 Typography: PASS
+- [x] Dimension 5 Spacing: PASS
+- [x] Dimension 6 Registry Safety: PASS
+- [x] Dimension 7 Inventory Provenance: PASS
 
-**Approval:** pending
+**Approval:** approved 2026-11-28 (gsd-ui-checker). Non-blocking FLAG on Dimension 1: groups-row `Delete`, `Remove` and `Rename` are bare visible labels whose accessible names carry the object; accepted.
