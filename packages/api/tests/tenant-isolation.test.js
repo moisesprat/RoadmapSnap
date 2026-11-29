@@ -65,8 +65,8 @@ async function snapshotB() {
     [orgId]
   );
   const projects = await pool.query(
-    `SELECT id, name, group_name, group_id, version, at_risk, descoped, show_in_timeline, tags, external_link, display_order
-       FROM projects WHERE org_id = $1 ORDER BY id`,
+    `SELECT p.id, p.name, g.name AS group_name, p.group_id, p.version, p.at_risk, p.descoped, p.show_in_timeline, p.tags, p.external_link, p.display_order
+       FROM projects p LEFT JOIN groups g ON g.id = p.group_id WHERE p.org_id = $1 ORDER BY p.id`,
     [orgId]
   );
   const milestones = await pool.query(
@@ -121,6 +121,17 @@ before(async () => {
 
   fx.wsA = await createWorkspace(fx.orgA.id, fx.alice.id, { name: 'WS A', slug: uniq('ws-a') });
   fx.wsB = await createWorkspace(fx.orgB.id, fx.bob.id, { name: 'WS B', slug: uniq('ws-b') });
+  // The change-set endpoint validates milestone keys against the workspace workflow.
+  await adminPool().query('UPDATE workspaces SET workflow_definition = $2::jsonb WHERE id = $1', [
+    fx.wsA.id,
+    JSON.stringify([
+      { type: 'state', key: 'NS', short: 'NS', title: 'Not Started' },
+      { type: 'milestone', key: 'START', short: 'GO', title: 'Start' },
+      { type: 'state', key: 'S1', short: 'S1', title: 'Phase 1' },
+      { type: 'milestone', key: 'M1', short: 'M1', title: 'Dev Complete' },
+      { type: 'state', key: 'S2', short: 'S2', title: 'Phase 2' },
+    ]),
+  ]);
   fx.A1 = await createProject(fx.orgA.id, fx.wsA.id, { name: uniq('A1'), groupName: 'Group A' });
   fx.A2 = await createProject(fx.orgA.id, fx.wsA.id, { name: uniq('A2'), groupName: 'Group A' });
   fx.B1 = await createProject(fx.orgB.id, fx.wsB.id, { name: uniq('B1'), groupName: 'Group B' });
@@ -226,15 +237,6 @@ const SHAPES = {
   }),
   'DELETE /api/v1/workspaces/:workspaceId': () => ({ url: `/api/v1/workspaces/${fx.wsB.id}` }),
   'GET /api/v1/workspaces/:workspaceId/projects': () => ({ url: `/api/v1/workspaces/${fx.wsB.id}/projects` }),
-  'POST /api/v1/workspaces/:workspaceId/projects': () => ({
-    url: `/api/v1/workspaces/${fx.wsB.id}/projects`,
-    body: { name: 'x' },
-  }),
-  'PATCH /api/v1/projects/:projectId': () => ({
-    url: `/api/v1/projects/${fx.B1.id}`,
-    body: { name: 'x' },
-  }),
-  'DELETE /api/v1/projects/:projectId': () => ({ url: `/api/v1/projects/${fx.B1.id}` }),
   'POST /api/v1/workspaces/:workspaceId/changesets': () => ({
     url: `/api/v1/workspaces/${fx.wsB.id}/changesets`,
     body: { ops: [{ op: 'milestone.set', task: fx.B1.id, key: 'START', date: '2026-06-01' }], expected: { [fx.B1.id]: 1 } },
@@ -283,20 +285,6 @@ const MATRIX = {
   },
   'GET /api/v1/workspaces/:workspaceId/projects': async () => {
     const res = await call(fx.alice, 'GET', `/api/v1/workspaces/${fx.wsB.id}/projects`);
-    assert.equal(res.statusCode, 404);
-  },
-  'POST /api/v1/workspaces/:workspaceId/projects': async () => {
-    const res = await call(fx.alice, 'POST', `/api/v1/workspaces/${fx.wsB.id}/projects`, {
-      body: { name: 'x' },
-    });
-    assert.equal(res.statusCode, 404);
-  },
-  'PATCH /api/v1/projects/:projectId': async () => {
-    const res = await call(fx.alice, 'PATCH', `/api/v1/projects/${fx.B1.id}`, { body: { name: 'x' } });
-    assert.equal(res.statusCode, 404);
-  },
-  'DELETE /api/v1/projects/:projectId': async () => {
-    const res = await call(fx.alice, 'DELETE', `/api/v1/projects/${fx.B1.id}`);
     assert.equal(res.statusCode, 404);
   },
   'POST /api/v1/workspaces/:workspaceId/changesets': async () => {
@@ -374,9 +362,6 @@ test('a caller with no membership gets 403 NO_ORG on every tenant route, and 200
     ['GET', `/api/v1/workspaces/${fx.wsA.id}`],
     ['GET', `/api/v1/workspaces/${fx.wsA.id}/projects`],
     ['POST', '/api/v1/workspaces', { name: 'x', slug: uniq('x') }],
-    ['POST', `/api/v1/workspaces/${fx.wsA.id}/projects`, { name: 'x' }],
-    ['PATCH', `/api/v1/projects/${fx.A1.id}`, { name: 'x' }],
-    ['DELETE', `/api/v1/projects/${fx.A1.id}`],
     ['POST', `/api/v1/workspaces/${fx.wsA.id}/changesets`, { ops: [] }],
   ];
   for (const [method, url, body] of cases) {
@@ -438,17 +423,32 @@ test('20 interleaved parallel requests from org A and org B callers each see onl
 });
 
 test('a write through an app-role request is audited with the caller user_id and org_id', async () => {
-  const res = await call(fx.alice, 'POST', `/api/v1/workspaces/${fx.wsA.id}/projects`, {
-    body: { name: uniq('audited') },
+  const res = await call(fx.alice, 'POST', `/api/v1/workspaces/${fx.wsA.id}/changesets`, {
+    body: { ops: [{ op: 'milestone.set', task: fx.A1.id, key: 'START', date: '2026-04-02' }], expected: { [fx.A1.id]: 1 } },
   });
-  assert.equal(res.statusCode, 201);
-  const projectId = res.json().project.id;
+  assert.equal(res.statusCode, 200, res.body);
   const audit = await adminPool().query(
     `SELECT user_id, org_id FROM audit_events
-      WHERE entity_id = $1 AND action = 'INSERT' AND entity_type = 'projects'`,
-    [projectId]
+      WHERE entity_id = $1 AND action = 'UPDATE' AND entity_type = 'projects'`,
+    [fx.A1.id]
   );
   assert.equal(audit.rowCount, 1);
   assert.equal(audit.rows[0].user_id, fx.alice.id);
   assert.equal(audit.rows[0].org_id, fx.orgA.id);
+});
+
+// --- Retired write routes (D-23) and the V15 schema ------------------------------------------
+
+test('the retired project write routes answer 404 while a change set to the same workspace still saves (D-23)', async () => {
+  const old = await call(fx.alice, 'POST', `/api/v1/workspaces/${fx.wsA.id}/projects`, { body: { name: uniq('gone') } });
+  assert.equal(old.statusCode, 404, `POST /projects must be gone: ${old.statusCode} ${old.body}`);
+  const patched = await call(fx.alice, 'PATCH', `/api/v1/projects/${fx.A2.id}`, { body: { name: 'x' } });
+  assert.equal(patched.statusCode, 404);
+  const deleted = await call(fx.alice, 'DELETE', `/api/v1/projects/${fx.A2.id}`);
+  assert.equal(deleted.statusCode, 404);
+
+  const saved = await call(fx.alice, 'POST', `/api/v1/workspaces/${fx.wsA.id}/changesets`, {
+    body: { ops: [{ op: 'milestone.set', task: fx.A2.id, key: 'START', date: '2026-04-05' }], expected: { [fx.A2.id]: 1 } },
+  });
+  assert.equal(saved.statusCode, 200, saved.body);
 });
