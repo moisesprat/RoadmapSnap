@@ -107,8 +107,8 @@ export interface ChangeSetResult {
   /** Client ref to the UUID the server gave the entity created under it. */
   created: Record<string, string>
   versions: Record<string, number>
-  /** Ops that undo this set; posting them back restores the previous state. */
-  inverse: unknown[]
+  /** The change set that undoes this one (ops plus the versions it expects); posting it back restores the previous state. */
+  inverse: ChangeSetBody
   warnings: unknown[]
 }
 

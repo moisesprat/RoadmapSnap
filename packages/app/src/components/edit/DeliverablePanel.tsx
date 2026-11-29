@@ -13,6 +13,7 @@ import { ApiError } from '../../api/client'
 import type { ApiProject, ApiWorkspaceWithProjects } from '../../api/client'
 import { useApi } from '../../hooks/useApi'
 import { useChangeSet } from '../../hooks/useChangeSet'
+import { useUndoToast } from '../../hooks/useUndoToast'
 import {
   dialogShell,
   fieldInput,
@@ -152,6 +153,7 @@ function PanelForm({
   const api = useApi()
   const queryClient = useQueryClient()
   const changeSet = useChangeSet(workspaceId)
+  const undoToast = useUndoToast()
   const isPending = changeSet.isPending
   const [refreshing, setRefreshing] = useState(false)
   const [refreshFailed, setRefreshFailed] = useState(false)
@@ -258,10 +260,20 @@ function PanelForm({
       onClose()
       return
     }
+    const savedName = draft.name.trim()
     changeSet.mutate(
       { ops: built.ops, expected: built.expected },
       {
-        onSuccess: onClose,
+        // D-12: the toast offers Undo with the inverse the API returned; then the panel closes.
+        onSuccess: (result) => {
+          undoToast.show({
+            message: `${isEdit ? 'Saved' : 'Added'} ${savedName}.`,
+            name: savedName,
+            workspaceId,
+            inverse: result.inverse,
+          })
+          onClose()
+        },
         // A write refused for role loses the editor UI: refetch who the user is so the page falls back to viewer.
         onError: (error) => {
           if (error instanceof ApiError && error.status === 403) queryClient.invalidateQueries({ queryKey: ['me'] })

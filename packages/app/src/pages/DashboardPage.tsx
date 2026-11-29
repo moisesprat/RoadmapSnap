@@ -14,6 +14,7 @@ import {
 import type { Notice } from '../components/layout/PageStates'
 import SaasHeader from '../components/layout/SaasHeader'
 import DeliverablePanel from '../components/edit/DeliverablePanel'
+import { UndoToastProvider } from '../components/edit/UndoToast'
 import { useRole } from '../hooks/useRole'
 import { useTheme } from '../hooks/useTheme'
 import { useWorkspaceProjects, useWorkspaces } from '../hooks/useWorkspace'
@@ -27,6 +28,14 @@ const NO_DELIVERABLES_VIEWER = 'This workspace has no deliverables yet.'
 // the Lite config (D-15), and LiteRoadmapView renders Lite's page for it (D-02). Loading, error and empty states and
 // the notice region come from PageStates; the theme comes from useTheme.
 export default function DashboardPage() {
+  return (
+    <UndoToastProvider>
+      <DashboardPageContent />
+    </UndoToastProvider>
+  )
+}
+
+function DashboardPageContent() {
   const { loginWithRedirect } = useAuth0()
   const { can } = useRole()
   const { theme, setTheme, notice: themeNotice, dismissNotice } = useTheme()
