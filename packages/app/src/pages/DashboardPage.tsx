@@ -13,6 +13,7 @@ import {
 } from '../components/layout/PageStates'
 import type { Notice } from '../components/layout/PageStates'
 import SaasHeader from '../components/layout/SaasHeader'
+import DeliverablePanel from '../components/edit/DeliverablePanel'
 import { useRole } from '../hooks/useRole'
 import { useTheme } from '../hooks/useTheme'
 import { useWorkspaceProjects, useWorkspaces } from '../hooks/useWorkspace'
@@ -44,6 +45,8 @@ export default function DashboardPage() {
     refetch: refetchProjects,
   } = useWorkspaceProjects(workspaceId)
   const [exportFailed, setExportFailed] = useState(false)
+  // The deliverable open in the side panel (D-01), by id so a refetch cannot swap it for another one.
+  const [editingId, setEditingId] = useState<string | null>(null)
 
   const today = formatDDMMYYYY(new Date())
   const config = useMemo(() => (projectsData ? apiToRoadmap(projectsData, { today }) : null), [projectsData, today])
@@ -51,6 +54,7 @@ export default function DashboardPage() {
   function selectWorkspace(id: string) {
     setSelectedWorkspaceId(id)
     setExportFailed(false)
+    setEditingId(null)
   }
 
   const header = (
@@ -127,6 +131,18 @@ export default function DashboardPage() {
   if (exportFailed) notices.push({ id: 'png', text: PNG_EXPORT_FAILED, onDismiss: () => setExportFailed(false) })
   if (themeNotice) notices.push({ id: 'theme', text: themeNotice, onDismiss: dismissNotice })
 
+  // Editors open the panel from the Lite area; viewers get no editing prop and so Lite's plain view (D-04). The API
+  // refuses a viewer's write regardless. Names are unique within a workspace (D-16), so a name finds its deliverable.
+  const editing = can('editor')
+    ? {
+        onEditDeliverable: (name: string) => {
+          const found = projectsData.projects.find((p) => p.name === name)
+          if (found) setEditingId(found.id)
+        },
+      }
+    : undefined
+  const editingProject = editingId ? projectsData.projects.find((p) => p.id === editingId) : undefined
+
   return (
     <>
       {header}
@@ -139,7 +155,18 @@ export default function DashboardPage() {
         // LiteExportControls logs the error as Lite does; the page tells the user.
         onExportError={() => setExportFailed(true)}
         resetKey={workspaceId ?? ''}
+        editing={editing}
       />
+      {editing && workspaceId && (
+        <DeliverablePanel
+          open={editingProject !== undefined}
+          mode="edit"
+          project={editingProject}
+          payload={projectsData}
+          workspaceId={workspaceId}
+          onClose={() => setEditingId(null)}
+        />
+      )}
     </>
   )
 }

@@ -141,3 +141,84 @@ describe('LiteTimelineGrid interactions', () => {
     expect(onDocumentClick).not.toHaveBeenCalled()
   })
 })
+
+describe('LiteTimelineGrid edit entry points (D-01, D-04)', () => {
+  const nameOf = (el: Element) => (el.textContent ?? '').trim()
+
+  it('opens the editor from a row name by click, Enter and Space, and gives it button semantics and a name', async () => {
+    const { roadmapModel } = await liteModelFor(fixtures.complex)
+    const onEditRow = vi.fn()
+    const { container } = render(
+      <LiteTimelineGrid model={roadmapModel.timeline} onToggleGroup={noop} onToggleGraph={noop} editable onEditRow={onEditRow} />,
+    )
+    const label = container.querySelector('.source-name-text') as HTMLElement
+    const name = nameOf(label)
+    expect(label.getAttribute('role')).toBe('button')
+    expect(label.getAttribute('tabindex')).toBe('0')
+    expect(label.getAttribute('aria-label')).toBe(`Edit ${name}`)
+    fireEvent.click(label)
+    fireEvent.keyDown(label, { key: 'Enter' })
+    fireEvent.keyDown(label, { key: ' ' })
+    fireEvent.keyDown(label, { key: 'a' })
+    expect(onEditRow).toHaveBeenCalledTimes(3)
+    expect(onEditRow).toHaveBeenCalledWith(name)
+  })
+
+  it('opens the editor from a gantt bar by mouse only (no tab stop)', async () => {
+    const { roadmapModel } = await liteModelFor(fixtures.complex)
+    const onEditRow = vi.fn()
+    const { container } = render(
+      <LiteTimelineGrid model={roadmapModel.timeline} onToggleGroup={noop} onToggleGraph={noop} editable onEditRow={onEditRow} />,
+    )
+    const bar = container.querySelector('.gantt-bar') as HTMLElement
+    const rowName = nameOf(bar.closest('.data-source-row')!.querySelector('.source-name-text')!)
+    expect(bar.hasAttribute('tabindex')).toBe(false)
+    expect(bar.hasAttribute('role')).toBe(false)
+    fireEvent.click(bar)
+    expect(onEditRow).toHaveBeenCalledWith(rowName)
+  })
+
+  it('never opens the editor from the group header, dependency icon, info link, status or risk indicator', async () => {
+    const { roadmapModel } = await liteModelFor(fixtures.complex)
+    const onEditRow = vi.fn()
+    const { container } = render(
+      <LiteTimelineGrid model={roadmapModel.timeline} onToggleGroup={noop} onToggleGraph={noop} editable onEditRow={onEditRow} />,
+    )
+    for (const selector of ['.group-header', '.dependency-icon', '.info-link', '.status-indicator', '.risk-indicator']) {
+      const targets = Array.from(container.querySelectorAll(selector))
+      for (const target of targets) {
+        fireEvent.click(target)
+        fireEvent.keyDown(target, { key: 'Enter' })
+      }
+    }
+    expect(onEditRow).not.toHaveBeenCalled()
+  })
+
+  it('adds attributes and handlers only: same elements and text as without editing', async () => {
+    const { roadmapModel } = await liteModelFor(fixtures.complex)
+    const plain = render(<LiteTimelineGrid model={roadmapModel.timeline} onToggleGroup={noop} onToggleGraph={noop} />)
+    const plainTags = Array.from(plain.container.querySelectorAll('*')).map((el) => el.tagName)
+    const plainText = plain.container.textContent
+    plain.unmount()
+    const { container } = render(
+      <LiteTimelineGrid model={roadmapModel.timeline} onToggleGroup={noop} onToggleGraph={noop} editable onEditRow={noop} />,
+    )
+    expect(Array.from(container.querySelectorAll('*')).map((el) => el.tagName)).toEqual(plainTags)
+    expect(container.textContent).toBe(plainText)
+  })
+
+  it('gives rows no roles, tab stops or labels when editable is false, even with a handler', async () => {
+    const { roadmapModel } = await liteModelFor(fixtures.complex)
+    const onEditRow = vi.fn()
+    const { container } = render(
+      <LiteTimelineGrid model={roadmapModel.timeline} onToggleGroup={noop} onToggleGraph={noop} editable={false} onEditRow={onEditRow} />,
+    )
+    const label = container.querySelector('.source-name-text') as HTMLElement
+    expect(label.hasAttribute('role')).toBe(false)
+    expect(label.hasAttribute('tabindex')).toBe(false)
+    expect(label.hasAttribute('aria-label')).toBe(false)
+    fireEvent.click(label)
+    fireEvent.click(container.querySelector('.gantt-bar') as Element)
+    expect(onEditRow).not.toHaveBeenCalled()
+  })
+})

@@ -30,6 +30,8 @@ export const isoToLiteDate = isoToLite
 /** Dependency from API (task name; optional from/to milestone keys later) */
 export interface ProjectDependency {
   task: string
+  /** The blocker's deliverable id (the snapshot sends it; change-set ops address dependencies by id). */
+  task_id?: string
   from?: string
   to?: string
 }
@@ -71,13 +73,46 @@ export interface Workspace {
 /** A project without its milestones: what the project dialogs read, whichever date format the milestones use. */
 export type ProjectRow = Omit<Project, 'milestones'>
 
-/** A project row as GET /workspaces/:id/projects sends it: milestones are ISO dates (or null). */
-export type ApiProject = Omit<Project, 'milestones'> & { milestones: ApiMilestoneMap }
+/**
+ * A project row as GET /workspaces/:id/projects sends it: milestones are ISO dates (or null), group_id points at the
+ * groups table (null means no group) and version is the optimistic-concurrency token a change set must echo (D-10).
+ */
+export type ApiProject = Omit<Project, 'milestones'> & {
+  milestones: ApiMilestoneMap
+  group_id: string | null
+  version: number
+}
+
+/** A group as the snapshot sends it. */
+export interface ApiGroup {
+  id: string
+  name: string
+  position: number
+  version: number
+}
 
 /** The raw payload of GET /workspaces/:id/projects; core apiToRoadmap is the only ISO-to-Lite conversion (D-15). */
 export interface ApiWorkspaceWithProjects {
   workspace: Workspace
+  groups: ApiGroup[]
   projects: ApiProject[]
+}
+
+/** The body of POST /workspaces/:id/changesets: ordered ops plus the loaded version of each entity they touch. */
+export interface ChangeSetBody {
+  ops: unknown[]
+  expected: Record<string, number>
+}
+
+/** The 200 answer of POST /workspaces/:id/changesets. */
+export interface ChangeSetResult {
+  changeSetId: string
+  /** Client ref to the UUID the server gave the entity created under it. */
+  created: Record<string, string>
+  versions: Record<string, number>
+  /** Ops that undo this set; posting them back restores the previous state. */
+  inverse: unknown[]
+  warnings: unknown[]
 }
 
 export interface UserPreferences {
@@ -111,10 +146,16 @@ export interface CreateProjectBody {
   external_link?: string | null
 }
 
+/**
+ * A failed API call. code is the API's machine code (CONFLICT, NOT_FOUND, CYCLE, DUPLICATE_NAME, ...) and details the
+ * body's errors array (or its conflicts array); UI surfaces branch on code, never on the message text.
+ */
 export class ApiError extends Error {
   constructor(
     public status: number,
-    message: string
+    message: string,
+    public code?: string,
+    public details?: unknown
   ) {
     super(message)
     this.name = 'ApiError'
@@ -195,6 +236,11 @@ export class ApiClient {
 
   updateMe(body: { preferences: UserPreferences }): Promise<CurrentUser> {
     return this.request('PATCH', '/auth/me', body)
+  }
+
+  /** The single roadmap write path: one atomic change set (D-03), checked against the loaded versions (D-10). */
+  postChangeSet(workspaceId: string, body: ChangeSetBody): Promise<ChangeSetResult> {
+    return this.request('POST', `/api/v1/workspaces/${workspaceId}/changesets`, body)
   }
 
   createProject(workspaceId: string, body: CreateProjectBody): Promise<{ project: Project }> {

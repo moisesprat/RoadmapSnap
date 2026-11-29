@@ -44,6 +44,9 @@ function stubApi(routes: Routes) {
       return jsonResponse(routes.me ?? ME)
     }
     if (url.endsWith('/api/v1/workspaces') && routes.workspaces !== undefined) return jsonResponse(routes.workspaces)
+    if (url.endsWith('/changesets') && _init?.method === 'POST') {
+      return jsonResponse({ changeSetId: 'c1', created: {}, versions: {}, inverse: [], warnings: [] })
+    }
     if (/\/api\/v1\/workspaces\/[^/]+\/projects$/.test(url) && routes.projects !== undefined) {
       return jsonResponse(routes.projects, routes.projectsStatus ?? 200)
     }
@@ -315,5 +318,58 @@ describe('DashboardPage workspace switching', () => {
     await waitFor(() => expect(container.querySelector('.lite-area')).not.toBeNull())
     expect(zoomButton().textContent).toBe(initialZoom)
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
+  })
+})
+
+describe('DashboardPage editing entry points (D-01, D-04)', () => {
+  const payload = () => roadmapToApi(minimalConfig) as { projects: { id: string; name: string; version: number }[] }
+
+  it('opens the side panel from a row name and saves a rename as one change set', async () => {
+    const fetchMock = stubApi({ workspaces: ONE_WORKSPACE, projects: payload() })
+    const { container } = renderPage()
+    await waitFor(() => expect(container.querySelector('.lite-area')).not.toBeNull())
+    expect(container.querySelector('.lite-area')?.getAttribute('data-editable')).toBe('true')
+
+    const first = payload().projects[0]
+    fireEvent.click(await screen.findByRole('button', { name: `Edit ${first.name}` }))
+    const dialog = (await screen.findByRole('heading', { name: 'Edit deliverable' })).closest('dialog') as HTMLDialogElement
+    expect(dialog.hasAttribute('open')).toBe(true)
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe(first.name)
+
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed deliverable' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => {
+      const post = fetchMock.mock.calls.find(([url, init]) => String(url).endsWith('/changesets') && init?.method === 'POST')
+      expect(JSON.parse(String(post?.[1]?.body))).toEqual({
+        ops: [{ op: 'task.update', id: first.id, patch: { name: 'Renamed deliverable' } }],
+        expected: { [first.id]: first.version },
+      })
+    })
+    await waitFor(() => expect(dialog.hasAttribute('open')).toBe(false))
+  })
+
+  it('opens the side panel from a gantt bar', async () => {
+    stubApi({ workspaces: ONE_WORKSPACE, projects: payload() })
+    const { container } = renderPage()
+    await waitFor(() => expect(container.querySelector('.gantt-bar')).not.toBeNull())
+    fireEvent.click(container.querySelector('.gantt-bar') as Element)
+    expect(await screen.findByRole('heading', { name: 'Edit deliverable' })).toBeInTheDocument()
+  })
+
+  it('gives viewers Lite as is: no data-editable, no roles on names, nothing opens', async () => {
+    const fetchMock = stubApi({ workspaces: ONE_WORKSPACE, projects: payload(), me: { ...ME, role: 'viewer' } })
+    const { container } = renderPage()
+    await waitFor(() => expect(container.querySelector('.gantt-bar')).not.toBeNull())
+    // The role arrives with /auth/me; let that answer land so the page has settled on it.
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/auth/me'))).toBe(true))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(container.querySelector('.lite-area')?.hasAttribute('data-editable')).toBe(false)
+    const label = container.querySelector('.source-name-text') as HTMLElement
+    expect(label.hasAttribute('role')).toBe(false)
+    expect(label.hasAttribute('tabindex')).toBe(false)
+    fireEvent.click(label)
+    fireEvent.click(container.querySelector('.gantt-bar') as Element)
+    expect(screen.queryByRole('heading', { name: 'Edit deliverable' })).toBeNull()
+    expect(document.querySelector('dialog[open]')).toBeNull()
   })
 })

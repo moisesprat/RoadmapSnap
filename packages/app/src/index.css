@@ -51,3 +51,19 @@ body {
 :where(.saas-header, .saas-notice, .saas-state, dialog) button:disabled {
   cursor: not-allowed;
 }
+
+/* The deliverable side panel slides in from the right over 200ms; with reduced motion it appears without motion. */
+@keyframes deliverable-panel-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.deliverable-panel[open] {
+    animation: deliverable-panel-in 200ms ease;
+  }
+}

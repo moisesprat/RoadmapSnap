@@ -28,9 +28,14 @@ export interface LiteRoadmapViewProps {
   onExportError: (err: unknown) => void
   /** Changing it (the workspace id) resets filter, sort, zoom, collapsed groups and the dependency graph. */
   resetKey?: string
+  /**
+   * Passed for editors only (D-01, D-04). It adds data-editable to .lite-area and click handlers to the row names and
+   * bars; the rendered elements, classes and text stay Lite's. Viewers get no prop, so they get Lite's plain markup.
+   */
+  editing?: { onEditDeliverable: (name: string) => void }
 }
 
-function LiteRoadmapArea({ config, today, theme, onThemeChange, onExportError }: LiteRoadmapViewProps) {
+function LiteRoadmapArea({ config, today, theme, onThemeChange, onExportError, editing }: LiteRoadmapViewProps) {
   const [state, actions] = useLiteViewState()
   const roadmap = useMemo(() => buildRoadmapModel({ config, state, today, theme }), [config, state, today, theme])
   const dashboard = useMemo(() => buildDashboardModel(roadmap), [roadmap])
@@ -45,7 +50,7 @@ function LiteRoadmapArea({ config, today, theme, onThemeChange, onExportError }:
   )
 
   return (
-    <div className="lite-area">
+    <div className="lite-area" data-editable={editing ? 'true' : undefined}>
       <LiteFilterBar
         model={filterBar}
         search={state.filter.search}
@@ -66,6 +71,8 @@ function LiteRoadmapArea({ config, today, theme, onThemeChange, onExportError }:
           model={roadmap.timeline}
           onToggleGroup={actions.toggleGroup}
           onToggleGraph={(name) => actions.toggleGraph(name, groupNames)}
+          editable={editing !== undefined}
+          onEditRow={editing?.onEditDeliverable}
         />
       </div>
       <LiteDependencyArrows

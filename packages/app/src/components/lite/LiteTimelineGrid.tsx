@@ -12,6 +12,9 @@ export interface LiteTimelineGridProps {
   model: TimelineModel
   onToggleGroup: (groupName: string) => void
   onToggleGraph: (deliverableName: string) => void
+  /** Editors only (D-01): the row name and the bars open the edit panel. Absent, the markup is exactly Lite's. */
+  editable?: boolean
+  onEditRow?: (deliverableName: string) => void
 }
 
 function classes(...names: (string | false | null | undefined)[]): string {
@@ -75,11 +78,18 @@ interface RowProps {
   row: TimelineRow
   model: TimelineModel
   onToggleGraph: (deliverableName: string) => void
+  /** Set only for editors; it adds attributes and handlers to the name and the bars, never elements. */
+  onEditRow?: (deliverableName: string) => void
 }
 
-function SourceRow({ row, model, onToggleGraph }: RowProps) {
+function SourceRow({ row, model, onToggleGraph, onEditRow }: RowProps) {
   const todayStyle = { left: `${model.todayPosition}%` }
   const dependency = row.dependency
+  // The name is keyboard reachable; the bar is a mouse-only convenience (no extra tab stop, UI-SPEC D-01).
+  const nameProps = onEditRow
+    ? { 'aria-label': `Edit ${row.name}`, ...activatable(() => onEditRow(row.name)) }
+    : {}
+  const barProps = onEditRow ? { onClick: () => onEditRow(row.name) } : {}
   return (
     <div
       className={classes(
@@ -94,7 +104,9 @@ function SourceRow({ row, model, onToggleGraph }: RowProps) {
         {row.atRisk && (
           <div className="risk-indicator" title="At Risk" dangerouslySetInnerHTML={{ __html: RISK_ICON_SVG }} />
         )}
-        <span className="source-name-text">{row.name}</span>{' '}
+        <span className="source-name-text" {...nameProps}>
+          {row.name}
+        </span>{' '}
         {row.safeLink && (
           <>
             <a
@@ -135,6 +147,7 @@ function SourceRow({ row, model, onToggleGraph }: RowProps) {
                 className={classes('gantt-bar', segment.segmentClass, segment.isFuture && 'gantt-future')}
                 style={{ left: `${segment.left}%`, width: `${segment.width}%` }}
                 title={row.ganttTooltip}
+                {...barProps}
               />
             ))
           : row.ganttTooltip && <div className="gantt-tooltip-overlay" title={row.ganttTooltip} />}
@@ -168,7 +181,8 @@ function SourceRow({ row, model, onToggleGraph }: RowProps) {
   )
 }
 
-export function LiteTimelineGrid({ model, onToggleGroup, onToggleGraph }: LiteTimelineGridProps) {
+export function LiteTimelineGrid({ model, onToggleGroup, onToggleGraph, editable, onEditRow }: LiteTimelineGridProps) {
+  const editRow = editable ? onEditRow : undefined
   const todayStyle = { left: `${model.todayPosition}%` }
   return (
     <div id="timeline-section">
@@ -208,7 +222,13 @@ export function LiteTimelineGrid({ model, onToggleGroup, onToggleGraph }: LiteTi
           {model.sections.map((section, sectionIndex) => {
             if (section.kind !== 'group') {
               return section.rows.map((row, index) => (
-                <SourceRow key={`u${sectionIndex}:${index}`} row={row} model={model} onToggleGraph={onToggleGraph} />
+                <SourceRow
+                  key={`u${sectionIndex}:${index}`}
+                  row={row}
+                  model={model}
+                  onToggleGraph={onToggleGraph}
+                  onEditRow={editRow}
+                />
               ))
             }
             return [
@@ -240,6 +260,7 @@ export function LiteTimelineGrid({ model, onToggleGroup, onToggleGraph }: LiteTi
                       row={row}
                       model={model}
                       onToggleGraph={onToggleGraph}
+                      onEditRow={editRow}
                     />
                   ))),
             ]
