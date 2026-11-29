@@ -10,7 +10,7 @@ import {
   OP_TYPES,
   OPS_JSON_SCHEMA,
 } from '../src/index.js';
-import { uuid, makeNewId, payload, G1, P1, P2, SIBLING } from './helpers/editFixtures.js';
+import { uuid, makeNewId, payload, payloadWithChain, G1, P1, P2, P3, SIBLING } from './helpers/editFixtures.js';
 
 const TODAY = '15/04/2026';
 
@@ -400,4 +400,237 @@ test('editModel: emptyModel has no groups, projects or dependencies and the defa
   assert.deepEqual(m.dependencies, []);
   assert.equal(m.workspace.workflow.some((item) => item.type === 'milestone'), true);
   assert.equal(modelToPayload(m).projects.length, 0);
+});
+
+// --- Task 2: task.create ---
+const emptyPayload = () => ({ ...payload(), projects: [] });
+const emptyRun = (ops, opts = {}) => applyOps(payloadToModel(emptyPayload()), ops, { newId: makeNewId(), ...opts });
+
+test('task.create: trims the name, starts at version 1, appends display order and maps the ref to the injected id', () => {
+  const result = run([{ op: 'task.create', ref: 't1', name: '  Checkout  ' }], {});
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  const id = uuid(500);
+  assert.deepEqual(result.created, { t1: id });
+  assert.equal(result.versions[id], 1);
+  assert.deepEqual(result.touched.projects, []);
+  assert.equal(result.resolved.projects.insert.length, 1);
+  assert.deepEqual(result.resolved.projects.insert[0], {
+    id, name: 'Checkout', groupId: null, atRisk: false, descoped: false, showInTimeline: true,
+    tags: [], link: null, displayOrder: 2,
+  });
+  const row = modelToPayload(result.model).projects.find((p) => p.id === id);
+  assert.equal(row.version, 1);
+  assert.equal(row.name, 'Checkout');
+  assert.deepEqual(result.inverse, { ops: [{ op: 'task.delete', id }], expected: { [id]: 1 } });
+});
+
+test('task.create: the first deliverable of an empty workspace gets display order 0', () => {
+  const result = emptyRun([{ op: 'task.create', name: 'Portal' }]);
+  assert.equal(result.resolved.projects.insert[0].displayOrder, 0);
+});
+
+test('task.create: a second deliverable with the exact same trimmed name is DUPLICATE_NAME, a different case is allowed', () => {
+  const dup = emptyRun([{ op: 'task.create', name: 'Portal' }, { op: 'task.create', name: ' Portal ' }]);
+  assertNothingResolved(dup);
+  assert.deepEqual(codes(dup), ['DUPLICATE_NAME']);
+  assert.equal(dup.errors[0].opIndex, 1);
+  assert.equal(dup.errors[0].message, 'A deliverable named "Portal" already exists. Names must be unique.');
+  const cased = emptyRun([{ op: 'task.create', name: 'Portal' }, { op: 'task.create', name: 'portal' }]);
+  assert.equal(cased.ok, true);
+});
+
+test('task.create: no Unicode normalization is applied to names (precomposed and decomposed differ)', () => {
+  const result = emptyRun([{ op: 'task.create', name: '\u00e9' }, { op: 'task.create', name: 'e\u0301' }]);
+  assert.equal(result.ok, true);
+});
+
+test('task.create: a name of 200 code points passes, 201 is NAME_TOO_LONG, whitespace is EMPTY_NAME', () => {
+  assert.equal(emptyRun([{ op: 'task.create', name: 'a'.repeat(200) }]).ok, true);
+  assert.equal(emptyRun([{ op: 'task.create', name: '\u{1F600}'.repeat(200) }]).ok, true);
+  const long = emptyRun([{ op: 'task.create', name: 'a'.repeat(201) }]);
+  assert.deepEqual(codes(long), ['NAME_TOO_LONG']);
+  assert.deepEqual(codes(emptyRun([{ op: 'task.create', name: '\u{1F600}'.repeat(201) }])), ['NAME_TOO_LONG']);
+  assert.deepEqual(codes(emptyRun([{ op: 'task.create', name: '  \t ' }])), ['EMPTY_NAME']);
+});
+
+test('task.create: links must be http(s) and unchanged by trimming, at most 2048 characters', () => {
+  assert.equal(emptyRun([{ op: 'task.create', name: 'A', link: 'https://example.com' }]).ok, true);
+  assert.equal(emptyRun([{ op: 'task.create', name: 'A', link: null }]).ok, true);
+  for (const link of ['javascript:alert(1)', 'ftp://example.com', 'example.com', ' https://example.com', '', 'https://example.com/' + 'a'.repeat(2048)]) {
+    const result = emptyRun([{ op: 'task.create', name: 'A', link }]);
+    assert.deepEqual(codes(result), ['INVALID_LINK'], JSON.stringify(link));
+    assert.equal(result.errors[0].message, 'Enter a link that starts with http:// or https://.');
+  }
+});
+
+test('task.create: tags are trimmed, each 1 to 60 characters, at most 50', () => {
+  const ok = emptyRun([{ op: 'task.create', name: 'A', tags: [' web ', 'a'.repeat(60)] }]);
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.resolved.projects.insert[0].tags, ['web', 'a'.repeat(60)]);
+  assert.equal(emptyRun([{ op: 'task.create', name: 'A', tags: Array.from({ length: 50 }, (_, i) => 't' + i) }]).ok, true);
+  for (const tags of [[''], ['   '], ['a'.repeat(61)], Array.from({ length: 51 }, (_, i) => 't' + i)]) {
+    assert.deepEqual(codes(emptyRun([{ op: 'task.create', name: 'A', tags }])), ['INVALID_TAG']);
+  }
+});
+
+test('task.create: group is an existing id, null or omitted; an unknown id is NOT_FOUND and an unknown ref UNKNOWN_REF', () => {
+  const grouped = run([{ op: 'task.create', name: 'A', group: G1 }], {});
+  assert.equal(grouped.resolved.projects.insert[0].groupId, G1);
+  assert.equal(run([{ op: 'task.create', name: 'A', group: null }], {}).resolved.projects.insert[0].groupId, null);
+  assert.equal(run([{ op: 'task.create', name: 'A' }], {}).resolved.projects.insert[0].groupId, null);
+  assert.deepEqual(codes(run([{ op: 'task.create', name: 'A', group: uuid(777) }], {})), ['NOT_FOUND']);
+  assert.deepEqual(codes(run([{ op: 'task.create', name: 'A', group: 'g9' }], {})), ['UNKNOWN_REF']);
+});
+
+test('task.create: flags default (atRisk false, descoped false, showInTimeline true) and can be set', () => {
+  const set = run([{ op: 'task.create', name: 'A', atRisk: true, descoped: true, showInTimeline: false }], {});
+  const row = set.resolved.projects.insert[0];
+  assert.deepEqual([row.atRisk, row.descoped, row.showInTimeline], [true, true, false]);
+});
+
+test('task.create: milestones are upserted when dated, warnings follow workflow order whatever the key order', () => {
+  const result = run([{
+    op: 'task.create', ref: 't1', name: 'A',
+    milestones: { M2: '2026-02-01', M1: '2026-03-01', START: '2026-04-01' },
+  }], {});
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(result.warnings.map((w) => [w.code, w.key, w.previousKey]), [
+    ['MILESTONE_ORDER', 'M1', 'START'],
+    ['MILESTONE_ORDER', 'M2', 'M1'],
+  ]);
+  assert.deepEqual(result.resolved.milestones.upsert.map((r) => r.key), ['START', 'M1', 'M2']);
+  const id = result.created.t1;
+  assert.deepEqual(Object.keys(modelToPayload(result.model).projects.find((p) => p.id === id).milestones), ['START', 'M1', 'M2']);
+});
+
+test('task.create: a null milestone date writes no row, bad keys and dates are errors', () => {
+  const nulls = run([{ op: 'task.create', name: 'A', milestones: { START: null, M1: '2026-03-01' } }], {});
+  assert.deepEqual(nulls.resolved.milestones.upsert.map((r) => r.key), ['M1']);
+  assert.deepEqual(codes(run([{ op: 'task.create', name: 'A', milestones: { S1: '2026-03-01' } }], {})), ['UNKNOWN_MILESTONE']);
+  assert.deepEqual(codes(run([{ op: 'task.create', name: 'A', milestones: { M1: '2026-02-30' } }], {})), ['INVALID_DATE']);
+});
+
+test('task.create: dates outside the explicit range widen it', () => {
+  const result = run([{ op: 'task.create', name: 'A', milestones: { START: '2025-06-01' } }], {});
+  assert.deepEqual(result.resolved.settings, { startMonth: '06/2025', endMonth: '12/2026' });
+});
+
+test('refs: an op can use a created deliverable by ref without an expected version', () => {
+  const result = run([
+    { op: 'task.create', ref: 't1', name: 'A' },
+    { op: 'milestone.set', task: 't1', key: 'M1', date: '2026-05-05' },
+  ], {});
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.equal(result.model.projects.get(result.created.t1).milestones.M1, '2026-05-05');
+  assert.equal(result.versions[result.created.t1], 1);
+});
+
+test('refs: a ref used before its creating op is UNKNOWN_REF and a ref created twice is DUPLICATE_REF', () => {
+  const early = run([
+    { op: 'milestone.set', task: 't1', key: 'M1', date: '2026-05-05' },
+    { op: 'task.create', ref: 't1', name: 'A' },
+  ], {});
+  assert.deepEqual(codes(early), ['UNKNOWN_REF']);
+  const twice = run([{ op: 'task.create', ref: 't1', name: 'A' }, { op: 'task.create', ref: 't1', name: 'B' }], {});
+  assert.deepEqual(codes(twice), ['DUPLICATE_REF']);
+  assert.equal(twice.errors[0].opIndex, 1);
+});
+
+test('refs: a failed create does not bury the real error under UNKNOWN_REF follow-ups', () => {
+  const result = run([
+    { op: 'task.create', ref: 't1', name: '' },
+    { op: 'milestone.set', task: 't1', key: 'M1', date: '2026-05-05' },
+  ], {});
+  assert.deepEqual(codes(result), ['EMPTY_NAME']);
+});
+
+test('task.create: without opts.newId it fails loudly instead of inventing ids', () => {
+  assert.throws(() => applyOps(model(), [{ op: 'task.create', name: 'A' }], {}), /newId/);
+});
+
+// --- Task 2: task.update (full patch) ---
+test('task.update: patches group, flags, tags and link and resolves one update row with the final values', () => {
+  const result = run([{ op: 'task.update', id: P1, patch: { group: null, atRisk: true, descoped: true, showInTimeline: false, tags: [' a ', 'b'], link: 'https://example.com/x' } }], { [P1]: 3 });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(result.resolved.projects.update, [{
+    id: P1, name: 'Portal', groupId: null, atRisk: true, descoped: true, showInTimeline: false,
+    tags: ['a', 'b'], link: 'https://example.com/x', displayOrder: 0,
+  }]);
+  assert.deepEqual(result.versions, { [P1]: 4 });
+});
+
+test('task.update: group can be set to an existing group and cleared with null', () => {
+  assert.equal(run([{ op: 'task.update', id: P2, patch: { group: G1 } }], { [P2]: 5 }).model.projects.get(P2).groupId, G1);
+  assert.equal(run([{ op: 'task.update', id: P1, patch: { group: null } }], { [P1]: 3 }).model.projects.get(P1).groupId, null);
+  assert.deepEqual(codes(run([{ op: 'task.update', id: P1, patch: { group: uuid(777) } }], { [P1]: 3 })), ['NOT_FOUND']);
+});
+
+test('task.update: link null clears it, bad links and tags are rejected like on create', () => {
+  assert.equal(run([{ op: 'task.update', id: P2, patch: { link: null } }], { [P2]: 5 }).model.projects.get(P2).link, null);
+  assert.deepEqual(codes(run([{ op: 'task.update', id: P2, patch: { link: 'javascript:alert(1)' } }], { [P2]: 5 })), ['INVALID_LINK']);
+  assert.deepEqual(codes(run([{ op: 'task.update', id: P2, patch: { tags: ['  '] } }], { [P2]: 5 })), ['INVALID_TAG']);
+});
+
+test('task.update: the name check excludes the task itself and still rejects another deliverable name', () => {
+  assert.equal(run([{ op: 'task.update', id: P1, patch: { name: 'Portal', atRisk: true } }], { [P1]: 3 }).ok, true);
+  assert.deepEqual(codes(run([{ op: 'task.update', id: P1, patch: { name: 'Billing' } }], { [P1]: 3 })), ['DUPLICATE_NAME']);
+});
+
+test('task.update: the inverse restores exactly the previous values of the patched fields', () => {
+  const result = run([{ op: 'task.update', id: P1, patch: { group: null, atRisk: true, link: 'https://example.com' } }], { [P1]: 3 });
+  assert.deepEqual(result.inverse, {
+    ops: [{ op: 'task.update', id: P1, patch: { group: G1, atRisk: false, link: null } }],
+    expected: { [P1]: 4 },
+  });
+});
+
+// --- Task 2: task.delete ---
+test('task.delete: removes the deliverable, lists it in resolved.projects.delete and leaves it out of touched', () => {
+  const chain = applyOps(payloadToModel(payloadWithChain()), [{ op: 'task.delete', id: P3 }], { newId: makeNewId(), expected: { [P3]: 2 } });
+  assert.equal(chain.ok, true, JSON.stringify(chain.errors));
+  assert.deepEqual(chain.resolved.projects.delete, [P3]);
+  assert.equal(chain.model.projects.has(P3), false);
+  assert.equal(chain.touched.projects.includes(P3), false);
+  assert.equal(Object.hasOwn(chain.versions, P3), false);
+});
+
+test('task.delete: a project with milestones, one inbound and one outbound edge cascades, touches the blocked task and builds the D-13 inverse', () => {
+  const m = payloadToModel(payloadWithChain());
+  const result = applyOps(m, [{ op: 'task.delete', id: P1 }], { newId: makeNewId(), expected: { [P1]: 3 } });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(result.resolved.projects.delete, [P1]);
+  assert.equal(result.model.dependencies.some((d) => d.taskId === P1 || d.dependsOnId === P1), false);
+  assert.deepEqual(result.touched.projects, [P2]);
+  assert.deepEqual(result.versions, { [P2]: 6 });
+  assert.equal(result.resolved.projects.update.length, 0);
+  assert.deepEqual(result.inverse.ops, [
+    {
+      op: 'task.create', ref: 'restore_1', name: 'Portal', group: G1, atRisk: false, descoped: false,
+      showInTimeline: true, tags: ['web'], link: null, milestones: { START: '2026-02-01', M1: '2026-04-15' },
+    },
+    { op: 'dependency.add', task: 'restore_1', dependsOn: P3, fromMilestone: null, toMilestone: 'M1' },
+    { op: 'dependency.add', task: P2, dependsOn: 'restore_1', fromMilestone: 'M1', toMilestone: null },
+  ]);
+  assert.deepEqual(result.inverse.expected, { [P2]: 6 });
+  assert.equal(result.inverse.ops.filter((o) => o.op === 'task.create').length, 1);
+  assert.equal(result.inverse.ops.filter((o) => o.op === 'dependency.add').length, 2);
+});
+
+test('task.delete: two deletes number their restore refs in forward order and undo in reverse order', () => {
+  const m = payloadToModel(payloadWithChain());
+  const result = applyOps(m, [{ op: 'task.delete', id: P3 }, { op: 'task.delete', id: P2 }], { newId: makeNewId(), expected: { [P3]: 2, [P2]: 5 } });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  const refs = result.inverse.ops.filter((o) => o.op === 'task.create').map((o) => o.ref);
+  assert.deepEqual(refs, ['restore_2', 'restore_1']);
+});
+
+test('task.delete: a deliverable created in the same set can be deleted again without leaving an insert', () => {
+  const result = run([{ op: 'task.create', ref: 't1', name: 'Temp' }, { op: 'task.delete', id: uuid(500) }], {});
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(result.resolved.projects.insert, []);
+  assert.deepEqual(result.resolved.projects.delete, []);
+});
+
+test('task.delete: a missing id is NOT_FOUND', () => {
+  assert.deepEqual(codes(run([{ op: 'task.delete', id: SIBLING }], { [SIBLING]: 1 })), ['NOT_FOUND']);
 });

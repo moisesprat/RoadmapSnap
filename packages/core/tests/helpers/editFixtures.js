@@ -50,3 +50,46 @@ export function payload(over = {}) {
   };
 }
 
+
+export const P3 = uuid(3);
+
+/**
+ * The base payload plus a third deliverable 'Gateway' (P3) with Portal depending on it (to M1) and Billing depending
+ * on Portal (from M1): Portal has one inbound and one outbound edge.
+ */
+export function payloadWithChain() {
+  const p = payload();
+  p.projects.push({
+    id: P3, name: 'Gateway', group_id: null, group_name: null, at_risk: false, descoped: false,
+    show_in_timeline: true, tags: [], external_link: null, display_order: 2, version: 2,
+    milestones: { START: '2026-01-10', M1: '2026-03-10' }, dependencies: [],
+  });
+  p.projects[0].dependencies = [{ task: 'Gateway', task_id: P3, to: 'M1' }];
+  return p;
+}
+
+/**
+ * Comparable form of a model for undo tests: ignores ids, versions and displayOrder, and treats a null milestone like
+ * an absent one (both mean no planned date). Deliverables are keyed by name.
+ */
+export function normalized(model) {
+  const groupName = (id) => (id == null ? null : model.groups.get(id).name);
+  const nameOf = (id) => model.projects.get(id).name;
+  const projects = [...model.projects.values()]
+    .map((p) => ({
+      name: p.name,
+      group: groupName(p.groupId),
+      atRisk: p.atRisk,
+      descoped: p.descoped,
+      showInTimeline: p.showInTimeline,
+      tags: [...p.tags],
+      link: p.link,
+      milestones: Object.fromEntries(Object.entries(p.milestones).filter(([, v]) => v != null).sort()),
+    }))
+    .sort((a, b) => (a.name < b.name ? -1 : 1));
+  const dependencies = model.dependencies
+    .map((d) => [nameOf(d.taskId), nameOf(d.dependsOnId), d.fromMilestone, d.toMilestone].join('|'))
+    .sort();
+  const groups = [...model.groups.values()].map((g) => [g.position, g.name]).sort();
+  return { settings: model.workspace.settings, groups, projects, dependencies };
+}
