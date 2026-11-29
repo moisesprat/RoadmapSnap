@@ -23,6 +23,9 @@ export const textButton = `h-8 shrink-0 rounded-sm px-2 text-14 font-400 text-te
 /** Text input, select and date input. */
 export const fieldInput = `h-8 w-full rounded-sm border border-border bg-bg-white px-2 text-14 font-400 text-text-dark placeholder:text-text-light ${focusRing} ${disabled}`
 
+/** Multi-line text input (the tag list), which wraps long text instead of scrolling it sideways. */
+export const fieldTextarea = `min-h-16 w-full resize-y rounded-sm border border-border bg-bg-white p-2 text-14 font-400 text-text-dark placeholder:text-text-light ${focusRing} ${disabled}`
+
 /** The label above a field. */
 export const fieldLabel = 'text-12 font-600 text-text-dark'
 

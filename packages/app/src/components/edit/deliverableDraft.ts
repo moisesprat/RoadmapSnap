@@ -14,6 +14,14 @@ export interface Snapshot {
 /** The editable values, all as the form holds them: text for inputs, '' for an empty date. */
 export interface Draft {
   name: string
+  /** The group's id, '' for No group (stored as null, D-15). */
+  groupId: string
+  /** Comma-separated, as typed. */
+  tags: string
+  link: string
+  atRisk: boolean
+  descoped: boolean
+  showInTimeline: boolean
   /** Milestone key to ISO date, '' when no date is planned. */
   dates: Record<string, string>
 }
@@ -35,6 +43,8 @@ export interface DryRunError {
 /** One error per field the panel can mark; `other` holds anything that has no field of its own. */
 export interface FieldErrors {
   name?: DryRunError
+  tags?: DryRunError
+  link?: DryRunError
   /** Milestone key to its INVALID_DATE error. */
   dates: Record<string, DryRunError>
   other: DryRunError[]
@@ -63,6 +73,12 @@ export function loadDraft(snapshot: Snapshot): Draft {
   const { project } = snapshot
   return {
     name: project?.name ?? '',
+    groupId: project?.group_id ?? '',
+    tags: (project?.tags ?? []).join(', '),
+    link: project?.external_link ?? '',
+    atRisk: project?.at_risk ?? false,
+    descoped: project?.descoped ?? false,
+    showInTimeline: project?.show_in_timeline ?? true,
     dates: Object.fromEntries(keys.map((key) => [key, project?.milestones[key] ?? ''])),
   }
 }
@@ -71,23 +87,50 @@ export function isDirty(draft: Draft, snapshot: Snapshot): boolean {
   return JSON.stringify(draft) !== JSON.stringify(loadDraft(snapshot))
 }
 
+/** Splits the tag text on commas, trims each tag and drops empty entries. */
+export function parseTags(text: string): string[] {
+  return text
+    .split(',')
+    .map((tag) => tag.trim())
+    .filter((tag) => tag !== '')
+}
+
+const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((value, index) => value === b[index])
+
 /**
- * The ops one Save sends. Edit mode lists only what changed (a milestone.set per changed date, an empty input meaning
- * null) and the loaded version of the deliverable; add mode is one task.create with an empty expected map. An edit with
- * nothing changed returns no ops.
+ * The ops one Save sends. Edit mode lists only what changed: one task.update whose patch holds only the changed
+ * details, then a milestone.set per changed date (an empty input meaning null), with the loaded version of the
+ * deliverable. Add mode is one task.create (optional fields only when they differ from the defaults) with an empty
+ * expected map. An edit with nothing changed returns no ops.
  */
 export function buildChangeSet(mode: 'edit' | 'add', draft: Draft, snapshot: Snapshot): BuiltChangeSet {
   const name = draft.name.trim()
+  const group = draft.groupId === '' ? null : draft.groupId
+  const tags = parseTags(draft.tags)
+  const link = draft.link.trim() === '' ? null : draft.link.trim()
   const dates = Object.entries(draft.dates)
   const { project } = snapshot
   if (mode === 'add' || !project) {
+    const op: Op = { op: 'task.create', ref: 'new', name, group }
+    if (draft.atRisk) op.atRisk = true
+    if (draft.descoped) op.descoped = true
+    if (!draft.showInTimeline) op.showInTimeline = false
+    if (tags.length > 0) op.tags = tags
+    if (link !== null) op.link = link
     const milestones = Object.fromEntries(dates.filter(([, date]) => date !== ''))
-    const op: Op = { op: 'task.create', ref: 'new', name, group: null }
     if (Object.keys(milestones).length > 0) op.milestones = milestones
     return { ops: [op], expected: {} }
   }
+  const patch: Record<string, unknown> = {}
+  if (name !== project.name) patch.name = name
+  if (group !== project.group_id) patch.group = group
+  if (!sameList(tags, project.tags)) patch.tags = tags
+  if (link !== project.external_link) patch.link = link
+  if (draft.atRisk !== project.at_risk) patch.atRisk = draft.atRisk
+  if (draft.descoped !== project.descoped) patch.descoped = draft.descoped
+  if (draft.showInTimeline !== project.show_in_timeline) patch.showInTimeline = draft.showInTimeline
   const ops: Op[] = []
-  if (name !== project.name) ops.push({ op: 'task.update', id: project.id, patch: { name } })
+  if (Object.keys(patch).length > 0) ops.push({ op: 'task.update', id: project.id, patch })
   for (const [key, date] of dates) {
     const before = project.milestones[key] ?? ''
     if (date !== before) ops.push({ op: 'milestone.set', task: project.id, key, date: date === '' ? null : date })
@@ -112,6 +155,8 @@ export function groupErrors(errors: DryRunError[]): FieldErrors {
   const out: FieldErrors = { dates: {}, other: [] }
   for (const error of errors) {
     if (NAME_CODES.has(error.code)) out.name ??= error
+    else if (error.code === 'INVALID_TAG') out.tags ??= error
+    else if (error.code === 'INVALID_LINK') out.link ??= error
     else if (error.code === 'INVALID_DATE' && typeof error.key === 'string') out.dates[error.key] ??= error
     else out.other.push(error)
   }

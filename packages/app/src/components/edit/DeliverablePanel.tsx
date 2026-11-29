@@ -7,13 +7,14 @@
 // the values loaded at that moment and a background refetch can never change the version a Save sends.
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent, MouseEvent, MutableRefObject } from 'react'
-import { getMilestones, payloadToModel } from '@roadmapsnap/core'
+import { entityNouns, getMilestones, payloadToModel } from '@roadmapsnap/core'
 import type { ApiProject, ApiWorkspaceWithProjects } from '../../api/client'
 import { useChangeSet } from '../../hooks/useChangeSet'
 import {
   dialogShell,
   fieldInput,
   fieldLabel,
+  fieldTextarea,
   primaryButton,
   secondaryButton,
   textButton,
@@ -23,6 +24,7 @@ import {
   dryRun,
   effectivePayload,
   groupErrors,
+  isDirty,
   loadDraft,
   orderWarnings,
 } from './deliverableDraft'
@@ -134,6 +136,9 @@ function PanelForm({
   const isEdit = mode === 'edit'
   const ids = useId()
   const nameRef = useRef<HTMLInputElement>(null)
+  const tagsRef = useRef<HTMLTextAreaElement>(null)
+  const linkRef = useRef<HTMLInputElement>(null)
+  const keepEditingRef = useRef<HTMLButtonElement>(null)
   const dateRefs = useRef<Record<string, HTMLInputElement | null>>({})
   const changeSet = useChangeSet(workspaceId)
   const isPending = changeSet.isPending
@@ -144,12 +149,19 @@ function PanelForm({
   const model = useMemo(() => payloadToModel(effectivePayload(snapshot)), [snapshot])
   const milestones = useMemo(() => getMilestones(model.workspace.workflow), [model])
   const [draft, setDraft] = useState<Draft>(() => loadDraft(snapshot))
+  const nouns = entityNouns(snapshot.payload?.workspace)
+  const groups = useMemo(() => [...model.groups.values()].sort((a, b) => a.position - b.position), [model])
+  // The name's message waits for the first blur or a submit (D-16); every other message shows as soon as it exists.
+  const [nameTouched, setNameTouched] = useState(false)
+  const [submitted, setSubmitted] = useState(false)
+  const [confirmingClose, setConfirmingClose] = useState(false)
 
   const built = useMemo(() => buildChangeSet(mode, draft, snapshot), [mode, draft, snapshot])
   const errors = useMemo(() => dryRun(snapshot, built), [snapshot, built])
   const fieldErrors = useMemo(() => groupErrors(errors), [errors])
   const warnings = useMemo(() => orderWarnings(snapshot, draft), [snapshot, draft])
   const hasErrors = errors.length > 0
+  const dirty = isDirty(draft, snapshot)
 
   // Focus Name, or the milestone's date input when opened from a marker press. Registered for the dialog's open effect
   // and run on mount too, for a panel that switches deliverable while already showing.
@@ -165,10 +177,25 @@ function PanelForm({
     }
   }, [focusKey, focusRef])
 
+  // Escape, the backdrop and the close icon: a pristine panel closes at once, a dirty one asks first, and asking again
+  // (a second Escape) means keep editing.
   function requestClose() {
     if (isPending) return
-    onClose()
+    if (confirmingClose) {
+      keepEditing()
+    } else if (dirty) {
+      setConfirmingClose(true)
+    } else {
+      onClose()
+    }
   }
+  function keepEditing() {
+    setConfirmingClose(false)
+    nameRef.current?.focus()
+  }
+  useEffect(() => {
+    if (confirmingClose) keepEditingRef.current?.focus()
+  }, [confirmingClose])
   useEffect(() => {
     closeRequestRef.current = requestClose
     return () => {
@@ -179,10 +206,28 @@ function PanelForm({
   function setDate(key: string, value: string) {
     setDraft((current) => ({ ...current, dates: { ...current.dates, [key]: value } }))
   }
+  function set<K extends keyof Draft>(field: K, value: Draft[K]) {
+    setDraft((current) => ({ ...current, [field]: value }))
+  }
+
+  // Save with an error shows every message and focuses the first invalid control, in the panel's order.
+  function focusFirstInvalid() {
+    const first =
+      (fieldErrors.name && nameRef.current) ||
+      (fieldErrors.tags && tagsRef.current) ||
+      (fieldErrors.link && linkRef.current) ||
+      dateRefs.current[milestones.find((m) => fieldErrors.dates[m.key])?.key ?? '']
+    first?.focus()
+  }
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    if (hasErrors || isPending) return
+    if (isPending) return
+    if (hasErrors) {
+      setSubmitted(true)
+      focusFirstInvalid()
+      return
+    }
     // Nothing changed: there is nothing to save, so no change set (and no undo entry) is created.
     if (built.ops.length === 0) {
       onClose()
@@ -191,12 +236,25 @@ function PanelForm({
     changeSet.mutate({ ops: built.ops, expected: built.expected }, { onSuccess: onClose })
   }
 
-  const title = isEdit ? 'Edit deliverable' : 'Add deliverable'
-  const submitLabel = isPending ? (isEdit ? 'Saving…' : 'Adding…') : isEdit ? 'Save changes' : 'Add deliverable'
+  const title = `${isEdit ? 'Edit' : 'Add'} ${nouns.singularLower}`
+  const submitLabel = isPending ? (isEdit ? 'Saving…' : 'Adding…') : isEdit ? 'Save changes' : `Add ${nouns.singularLower}`
   const failure = changeSet.error instanceof Error ? changeSet.error.message : ''
   const dateErrorId = (key: string) => `${ids}-date-${key}-error`
+  const nameError = nameTouched || submitted ? fieldErrors.name : undefined
+  const nameErrorId = `${ids}-name-error`
+  const tagsErrorId = `${ids}-tags-error`
+  const linkErrorId = `${ids}-link-error`
   const firstDateError = milestones.find((m) => fieldErrors.dates[m.key])
-  const submitDescribedBy = firstDateError ? dateErrorId(firstDateError.key) : undefined
+  // The id of the first message that is both showing and the reason Save is disabled.
+  const submitDescribedBy = nameError
+    ? nameErrorId
+    : fieldErrors.tags
+      ? tagsErrorId
+      : fieldErrors.link
+        ? linkErrorId
+        : firstDateError
+          ? dateErrorId(firstDateError.key)
+          : undefined
 
   return (
     <form onSubmit={handleSubmit} noValidate className="flex h-full min-w-0 flex-col">
@@ -227,7 +285,7 @@ function PanelForm({
             Details
           </h3>
           <div className="flex flex-col gap-1">
-            <label htmlFor={`${ids}-name`} className={fieldLabel}>
+            <label htmlFor={`${ids}-name`} className={`${fieldLabel} after:ml-1 after:content-['*']`}>
               Name
             </label>
             <input
@@ -236,9 +294,98 @@ function PanelForm({
               type="text"
               value={draft.name}
               placeholder="e.g. Customer Portal v2"
-              onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))}
+              aria-required="true"
+              aria-invalid={nameError ? true : undefined}
+              aria-describedby={nameError ? nameErrorId : undefined}
+              onChange={(event) => set('name', event.target.value)}
+              onBlur={() => setNameTouched(true)}
               className={fieldInput}
             />
+            {nameError && (
+              <p id={nameErrorId} className="text-12 font-400 text-danger">
+                {nameError.message}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${ids}-group`} className={fieldLabel}>
+              Group
+            </label>
+            <select
+              id={`${ids}-group`}
+              value={draft.groupId}
+              onChange={(event) => set('groupId', event.target.value)}
+              className={fieldInput}
+            >
+              <option value="">No group</option>
+              {groups.map((group) => (
+                <option key={group.id} value={group.id}>
+                  {group.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-col gap-1">
+            <div className="flex items-baseline gap-1">
+              <label htmlFor={`${ids}-tags`} className={fieldLabel}>
+                Tags
+              </label>
+              <span id={`${ids}-tags-hint`} className="text-12 font-400 text-text-light">
+                (comma-separated)
+              </span>
+            </div>
+            <textarea
+              ref={tagsRef}
+              id={`${ids}-tags`}
+              rows={2}
+              value={draft.tags}
+              aria-invalid={fieldErrors.tags ? true : undefined}
+              aria-describedby={fieldErrors.tags ? `${ids}-tags-hint ${tagsErrorId}` : `${ids}-tags-hint`}
+              onChange={(event) => set('tags', event.target.value)}
+              className={fieldTextarea}
+            />
+            {fieldErrors.tags && (
+              <p id={tagsErrorId} className="text-12 font-400 text-danger">
+                {fieldErrors.tags.message}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${ids}-link`} className={fieldLabel}>
+              External link
+            </label>
+            <input
+              ref={linkRef}
+              id={`${ids}-link`}
+              type="text"
+              inputMode="url"
+              autoComplete="off"
+              value={draft.link}
+              placeholder="https://"
+              aria-invalid={fieldErrors.link ? true : undefined}
+              aria-describedby={fieldErrors.link ? linkErrorId : undefined}
+              onChange={(event) => set('link', event.target.value)}
+              className={fieldInput}
+            />
+            {fieldErrors.link && (
+              <p id={linkErrorId} className="text-12 font-400 text-danger">
+                {fieldErrors.link.message}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-col gap-2">
+            {(
+              [
+                ['atRisk', 'At risk'],
+                ['descoped', 'Descoped'],
+                ['showInTimeline', 'Show in timeline'],
+              ] as const
+            ).map(([field, label]) => (
+              <label key={field} className="flex items-center gap-2 text-14 font-400 text-text-dark">
+                <input type="checkbox" checked={draft[field]} onChange={(event) => set(field, event.target.checked)} />
+                {label}
+              </label>
+            ))}
           </div>
         </section>
         <section aria-labelledby={`${ids}-milestones`} className="flex flex-col gap-4">
@@ -317,19 +464,33 @@ function PanelForm({
           })}
         </section>
       </div>
-      <div className="flex items-center justify-end gap-2 border-t border-border px-6 py-4">
-        <button type="button" disabled={isPending} onClick={onClose} className={secondaryButton}>
-          Discard changes
-        </button>
-        <button
-          type="submit"
-          disabled={isPending || hasErrors}
-          aria-describedby={hasErrors ? submitDescribedBy : undefined}
-          className={primaryButton}
-        >
-          {submitLabel}
-        </button>
-      </div>
+      {confirmingClose ? (
+        <div className="flex items-center justify-between gap-4 border-t border-border px-6 py-4">
+          <p className="text-14 font-400 text-text-dark">You have unsaved changes.</p>
+          <div className="flex items-center gap-2">
+            <button ref={keepEditingRef} type="button" onClick={keepEditing} className={secondaryButton}>
+              Keep editing
+            </button>
+            <button type="button" onClick={onClose} className={secondaryButton}>
+              Discard changes
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex items-center justify-end gap-2 border-t border-border px-6 py-4">
+          <button type="button" disabled={isPending} onClick={onClose} className={secondaryButton}>
+            Discard changes
+          </button>
+          <button
+            type="submit"
+            disabled={isPending || hasErrors}
+            aria-describedby={hasErrors ? submitDescribedBy : undefined}
+            className={primaryButton}
+          >
+            {submitLabel}
+          </button>
+        </div>
+      )}
     </form>
   )
 }

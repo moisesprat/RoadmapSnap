@@ -1,12 +1,13 @@
 // The deliverable side panel (D-01, D-03): a rename saves as one change set with the loaded version, Discard changes
 // sends nothing, and add mode posts task.create. The API is a stubbed fetch, so the request body is what is asserted.
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
 import DeliverablePanel from './DeliverablePanel'
+// The sources as text, for the banned-utility check below (Vite's ?raw import; the app has no node types).
+import panelSource from './DeliverablePanel.tsx?raw'
+import draftSource from './deliverableDraft.ts?raw'
 import { Auth0TestProvider } from '../../test/auth0Stub'
 import type { ApiProject, ApiWorkspaceWithProjects } from '../../api/client'
 
@@ -574,8 +575,7 @@ describe('DeliverablePanel long text and style rules (UI-SPEC backstop)', () => 
 
   it('uses only the UI-SPEC type and spacing scale', () => {
     const banned = /\btext-(xs|sm|base|lg)\b|\bfont-(medium|bold|normal|semibold)\b|\bpx-(3|5)\b|\bpy-(1\.5|3)\b|\bgap-(5|sm|lg)\b/
-    for (const file of ['./DeliverablePanel.tsx', './deliverableDraft.ts']) {
-      const source = readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8')
+    for (const source of [panelSource, draftSource]) {
       expect(source.match(banned)).toBeNull()
     }
   })
