@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 03
 current_phase_name: Change Engine, Manual Editing & Lite Import
 status: executing
-stopped_at: Completed 03-12-PLAN.md
-last_updated: "2026-11-29T16:19:47.309Z"
+stopped_at: Completed 03-14-PLAN.md
+last_updated: "2026-11-29T16:31:35.295Z"
 last_activity: 2026-11-29
 last_activity_desc: Phase 03 execution started
-state_head: 469d019ed4c63d1185312f3a87ee603551321cc0
+state_head: ad7066738f396cae7cb0bdcd69e80d752fc580fb
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 47
-  completed_plans: 40
+  completed_plans: 41
   percent: 29
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 03 (Change Engine, Manual Editing & Lite Import) — EXECUTING
-Plan: 13 of 19
+Plan: 14 of 19
 Status: Ready to execute
 Last activity: 2026-11-29 — Phase 03 execution started
 
@@ -97,6 +97,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 03 P10 | 14 min | 3 tasks | 10 files |
 | Phase 03 P11 | 5 min | 3 tasks | 15 files |
 | Phase 03 P12 | 7 min | 3 tasks | 7 files |
+| Phase 03 P14 | 8 min | 3 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -191,6 +192,9 @@ Recent decisions affecting current work:
 - [Phase 03]: Panel validation is the core applyOps dry run in the browser; pure draft and change-set logic lives in deliverableDraft.ts
 - [Phase 03]: A 404 shows the deleted banner only when its error list names this deliverable; a 404 about a group is a plain failure
 - [Phase 03]: Tags is a textarea so long tag lists wrap (long-text backstop); danger-colored text uses --color-danger-text, guarded at 4.5:1 across eight themes
+- [Phase 03]: 03-14: ChangeSetResult.inverse is typed { ops, expected } (the API's wire shape); Undo posts it unchanged through useChangeSet
+- [Phase 03]: 03-14: useUndoToast is a no-op without a provider; an undo refused with 409 CONFLICT becomes a persistent role=alert toast with Refresh and writes nothing
+- [Phase 03]: 03-14: ConfirmDialog stops cancel and close propagation, because React bubbles them from the nested dialog into the side panel
 
 ### Pending Todos
 
@@ -226,6 +230,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-29T16:19:47.203Z
-Stopped at: Completed 03-12-PLAN.md
+Last session: 2026-11-29T16:31:35.187Z
+Stopped at: Completed 03-14-PLAN.md
 Resume file: None

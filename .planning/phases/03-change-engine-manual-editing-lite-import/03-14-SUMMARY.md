@@ -167,7 +167,7 @@ Task 1 is a tracer (no RED commit). Tasks 2 and 3 followed RED then GREEN.
 - `packages/app/src/test/setup.ts` - Popover API polyfill (`showPopover`, `hidePopover`, `togglePopover`)
 - `packages/app/src/index.css` - `.saas-toast` joins the chrome reset; fade-in only under `prefers-reduced-motion: no-preference`
 - `packages/app/src/components/layout/chromeClasses.ts`, `SaasHeader.tsx` - `ADD_DELIVERABLE_ID` and the id on the header's Add deliverable button
-- Tests: `UndoToast.test.tsx` (24), `ConfirmDialog.test.tsx` (9), `DeliverablePanel.test.tsx` (+15)
+- Tests: `UndoToast.test.tsx` (24), `ConfirmDialog.test.tsx` (10), `DeliverablePanel.test.tsx` (+17)
 
 ## Decisions Made
 
