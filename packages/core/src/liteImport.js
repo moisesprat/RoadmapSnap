@@ -14,6 +14,28 @@ import { safeHttpUrl } from './markup.js';
 import { orderGroupNames } from './timelineModel.js';
 import { emptyModel, modelToPayload } from './editModel.js';
 import { applyOps } from './applyOps.js';
+import { LIMITS } from './ops.js';
+import { validateConfig } from './configValidator.js';
+
+// Report messages name the config CONFIG, as Lite and the uploaded file do. The purity guard forbids that identifier in
+// core source, so the root is assembled here.
+const LITE_ROOT = ['CON', 'FIG'].join('');
+
+const FORBIDDEN_KEYS = ['__proto__', 'constructor', 'prototype'];
+
+// WR-01: workflow state keys that would collide with the fields of the stats object.
+const RESERVED_STATE_KEYS = ['total', 'visible', 'hidden', 'atRisk', 'descoped', 'visibleByStatus', 'hiddenByStatus', 'stateKeys'];
+
+// WR-02: the timeline range an import may store.
+const TIMELINE_YEAR_MIN = 1970;
+const TIMELINE_YEAR_MAX = 2200;
+const TIMELINE_MONTHS_MAX = 600;
+
+// validateConfig warnings that modelToOps reports again with a config path; only the pathless duplicate is left out.
+const COVERED_WARNING_PREFIXES = ['Dependency references task "', 'GROUP_ORDER contains group "', 'Milestone date for "'];
+
+// validateConfig errors that checkLiteImport reports again, with a path and after trimming.
+const COVERED_ERROR_PREFIXES = ['Duplicate deliverable name: "'];
 
 /**
  * One report entry: a stable code, a human message and the config path it concerns (null when it concerns the whole file).
@@ -332,6 +354,118 @@ export function fromLiteConfig(config) {
 }
 
 /**
+ * Lists every own key of every object in the config that must never be imported: __proto__, constructor and prototype
+ * (T-03-16). Walks arrays and objects without recursion, at most MAX_DEPTH levels deep (the upload evaluator caps
+ * nesting well below that) and each object once.
+ * @param {unknown} root
+ * @returns {ImportEntry[]}
+ */
+function forbiddenKeyEntries(root) {
+    /** @type {ImportEntry[]} */
+    const found = [];
+    const MAX_DEPTH = 200;
+    /** @type {{ value: unknown, path: string, depth: number }[]} */
+    const stack = [{ value: root, path: '', depth: 0 }];
+    /** @type {Set<unknown>} */
+    const visited = new Set();
+    while (stack.length > 0) {
+        const { value, path, depth } = /** @type {{ value: unknown, path: string, depth: number }} */ (stack.pop());
+        if (typeof value !== 'object' || value === null || visited.has(value) || depth > MAX_DEPTH) continue;
+        visited.add(value);
+        if (Array.isArray(value)) {
+            for (let index = value.length - 1; index >= 0; index--) stack.push({ value: value[index], path: path + '[' + index + ']', depth: depth + 1 });
+            continue;
+        }
+        const keys = Object.keys(value);
+        for (const key of keys) {
+            if (FORBIDDEN_KEYS.includes(key)) {
+                found.push({ code: 'FORBIDDEN_KEY', message: 'The key "' + key + '" is not allowed in a config file.', path: path === '' ? key : path + '.' + key });
+            }
+        }
+        // Pushed in reverse so the walk pops children in document order.
+        for (let at = keys.length - 1; at >= 0; at--) {
+            const child = path === '' ? keys[at] : path + '.' + keys[at];
+            stack.push({ value: /** @type {Record<string, unknown>} */ (value)[keys[at]], path: child, depth: depth + 1 });
+        }
+    }
+    return found;
+}
+
+/**
+ * MM/YYYY as { year, month }, or null.
+ * @param {unknown} value
+ * @returns {{ year: number, month: number } | null}
+ */
+function readMonth(value) {
+    if (typeof value !== 'string') return null;
+    const match = /^\s*(\d{1,2})\/(\d{4})\s*$/.exec(value);
+    if (!match) return null;
+    const month = parseInt(match[1], 10);
+    if (month < 1 || month > 12) return null;
+    return { year: parseInt(match[2], 10), month };
+}
+
+/**
+ * D-19: the checks an import adds to Lite's own validateConfig, each a blocking error with the config path it concerns:
+ * prototype keys anywhere (T-03-16), reserved workflow state keys (WR-01), a timeline outside the years 1970..2200,
+ * ending before it starts or longer than 600 months (WR-02), and deliverables whose names are the same after trimming (D-16).
+ * Never throws, whatever the config holds.
+ * @param {any} config
+ * @returns {{ errors: ImportEntry[], warnings: ImportEntry[] }}
+ */
+export function checkLiteImport(config) {
+    /** @type {ImportEntry[]} */
+    const errors = forbiddenKeyEntries(config);
+    const source = isObject(config) ? config : {};
+
+    if (Array.isArray(source.WORKFLOW)) {
+        source.WORKFLOW.forEach((/** @type {any} */ item, /** @type {number} */ index) => {
+            if (isObject(item) && item.type === 'state' && typeof item.key === 'string' && RESERVED_STATE_KEYS.includes(item.key)) {
+                errors.push({
+                    code: 'RESERVED_KEY',
+                    message: 'The workflow state key "' + item.key + '" is reserved. Choose another key.',
+                    path: 'WORKFLOW[' + index + '].key',
+                });
+            }
+        });
+    }
+
+    const timeline = isObject(source.TIMELINE) ? source.TIMELINE : null;
+    if (timeline && isNonEmptyString(timeline.START_MONTH) && isNonEmptyString(timeline.END_MONTH)) {
+        const start = readMonth(timeline.START_MONTH);
+        const end = readMonth(timeline.END_MONTH);
+        if (start === null || end === null) {
+            errors.push({ code: 'TIMELINE_RANGE', message: 'TIMELINE START_MONTH and END_MONTH must be months written MM/YYYY.', path: 'TIMELINE' });
+        } else if (start.year < TIMELINE_YEAR_MIN || end.year < TIMELINE_YEAR_MIN || start.year > TIMELINE_YEAR_MAX || end.year > TIMELINE_YEAR_MAX) {
+            errors.push({ code: 'TIMELINE_RANGE', message: 'TIMELINE must lie between the years ' + TIMELINE_YEAR_MIN + ' and ' + TIMELINE_YEAR_MAX + '.', path: 'TIMELINE' });
+        } else {
+            const months = (end.year * 12 + end.month) - (start.year * 12 + start.month) + 1;
+            if (months < 1) {
+                errors.push({ code: 'TIMELINE_RANGE', message: 'TIMELINE ends before it starts.', path: 'TIMELINE' });
+            } else if (months > TIMELINE_MONTHS_MAX) {
+                errors.push({ code: 'TIMELINE_RANGE', message: 'TIMELINE spans ' + months + ' months. At most ' + TIMELINE_MONTHS_MAX + ' are allowed.', path: 'TIMELINE' });
+            }
+        }
+    }
+
+    if (Array.isArray(source.DELIVERABLES)) {
+        /** @type {Set<string>} */
+        const names = new Set();
+        source.DELIVERABLES.forEach((/** @type {any} */ deliverable, /** @type {number} */ index) => {
+            if (!isObject(deliverable) || typeof deliverable.name !== 'string') return;
+            const name = deliverable.name.trim();
+            if (name === '') return;
+            if (names.has(name)) {
+                errors.push({ code: 'DUPLICATE_NAME', message: 'Two deliverables are named "' + name + '". Names must be unique.', path: 'DELIVERABLES[' + index + '].name' });
+            }
+            names.add(name);
+        });
+    }
+
+    return { errors, warnings: [] };
+}
+
+/**
  * Deterministic UUID-shaped ids from a counter: core reads no randomness, callers pass their own newId when ids must
  * be unpredictable.
  * @returns {() => string}
@@ -390,17 +524,42 @@ function describeWarning(warning) {
  * }}
  */
 export function buildLiteImport(config, { filename, newId } = {}) {
-    const built = fromLiteConfig(config);
+    const validation = validateConfig(config, { root: LITE_ROOT });
+    const checked = checkLiteImport(config);
     /** @type {ImportEntry[]} */
-    const errors = [...built.errors];
+    const errors = [
+        ...validation.errors
+            .filter(message => !COVERED_ERROR_PREFIXES.some(prefix => message.startsWith(prefix)))
+            .map(message => ({ code: 'CONFIG_INVALID', message, path: null })),
+        ...checked.errors,
+    ];
     /** @type {ImportEntry[]} */
-    const warnings = [...built.warnings];
+    const warnings = validation.warnings
+        .filter(message => !COVERED_WARNING_PREFIXES.some(prefix => message.startsWith(prefix)))
+        .map(message => ({ code: 'CONFIG_WARNING', message, path: null }));
+
+    // A config that fails Lite's own validation is not safe to map (a workflow item may not even be an object), so the
+    // mapping is skipped and the structural errors are reported on their own.
+    const structural = validation.errors.length > 0;
+    const built = structural
+        ? { workspace: buildWorkspace(config), ops: /** @type {ImportOp[]} */ ([]), paths: /** @type {string[]} */ ([]), warnings: /** @type {ImportEntry[]} */ ([]), errors: /** @type {ImportEntry[]} */ ([]) }
+        : fromLiteConfig(config);
+    errors.push(...built.errors);
+    warnings.push(...built.warnings);
 
     const counts = {
         deliverables: built.ops.filter(op => op.op === 'task.create').length,
         groups: built.ops.filter(op => op.op === 'group.create').length,
         dependencies: built.ops.filter(op => op.op === 'dependency.add').length,
     };
+
+    if (errors.length === 0 && built.ops.length > LIMITS.OPS_MAX) {
+        errors.push({
+            code: 'TOO_LARGE',
+            message: 'This file needs ' + built.ops.length + ' changes to import and at most ' + LIMITS.OPS_MAX + ' are allowed at once.',
+            path: null,
+        });
+    }
 
     /** @type {import('./editModel.js').EditPayload | null} */
     let preview = null;

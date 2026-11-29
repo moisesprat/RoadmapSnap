@@ -12,7 +12,7 @@ const srcDir = path.join(coreRoot, 'src');
 const EXPECTED_MODULES = [
   'dates', 'timeline', 'workflow', 'dependencies', 'filters', 'stats', 'viewModel', 'export',
   'adapter', 'defaults', 'themes', 'markup', 'viewState', 'models', 'timelineModel', 'arrows',
-  'ops', 'editModel', 'applyOps', 'cycles', 'liteImport',
+  'ops', 'editModel', 'applyOps', 'cycles', 'liteImport', 'configValidator',
 ];
 
 const FORBIDDEN_IDENTIFIERS = [

@@ -19,3 +19,4 @@ export * from './editModel.js';
 export * from './applyOps.js';
 export * from './cycles.js';
 export * from './liteImport.js';
+export * from './configValidator.js';

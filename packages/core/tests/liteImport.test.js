@@ -215,3 +215,31 @@ test('the default ids are deterministic UUID-shaped values and newId overrides t
   const custom = buildLiteImport(minimalConfig, { newId: () => `11111111-1111-4111-8111-${String(++n).padStart(12, '0')}` });
   assert.match(custom.preview.projects[0].id, /^11111111-/);
 });
+
+// --- hardening ---
+
+test('configs of the wrong shape never throw and never produce a preview', () => {
+  for (const junk of ['x', 7, [], {}, { WORKFLOW: [null, 1, 'a'], DELIVERABLES: [null, 5], TIMELINE: 3 }, { ...minimalConfig, DELIVERABLES: [null, { name: 4 }] }]) {
+    const result = buildLiteImport(junk);
+    assert.ok(result.report.errors.length > 0);
+    assert.equal(result.preview, null);
+  }
+});
+
+test('a file that needs more changes than one change set holds is a TOO_LARGE error', () => {
+  const many = Array.from({ length: core.LIMITS.OPS_MAX + 1 }, (_, i) => task('Item ' + i));
+  const result = buildLiteImport(config(many));
+  assert.deepEqual(result.report.errors.map((e) => e.code), ['TOO_LARGE']);
+  assert.equal(result.preview, null);
+});
+
+test('a change set of exactly the limit imports', () => {
+  const result = buildLiteImport(config(Array.from({ length: core.LIMITS.OPS_MAX }, (_, i) => task('Item ' + i))));
+  assert.deepEqual(result.report.errors, []);
+  assert.equal(result.preview.projects.length, core.LIMITS.OPS_MAX);
+});
+
+test('an applyOps rule error carries the path of the deliverable it came from', () => {
+  const result = buildLiteImport(config([task('A'), task('B', { milestones: { START: '01/01/1999', A1: '01/06/2026' } })]));
+  assert.deepEqual(result.report.errors.map((e) => [e.code, e.path]), [['INVALID_DATE', 'DELIVERABLES[1]']]);
+});
