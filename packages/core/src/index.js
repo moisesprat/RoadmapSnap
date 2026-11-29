@@ -18,3 +18,4 @@ export * from './ops.js';
 export * from './editModel.js';
 export * from './applyOps.js';
 export * from './cycles.js';
+export * from './liteImport.js';

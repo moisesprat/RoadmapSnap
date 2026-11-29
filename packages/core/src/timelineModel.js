@@ -136,7 +136,7 @@ function allGroupNames(deliverables) {
  * @param {string[] | null} groupOrder
  * @returns {string[]}
  */
-function orderGroupNames(names, groupOrder) {
+export function orderGroupNames(names, groupOrder) {
     if (!groupOrder) return names.slice().sort();
     return names.slice().sort((a, b) => {
         const i = groupOrder.indexOf(a);
