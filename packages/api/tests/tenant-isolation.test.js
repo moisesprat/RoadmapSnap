@@ -452,3 +452,15 @@ test('the retired project write routes answer 404 while a change set to the same
   });
   assert.equal(saved.statusCode, 200, saved.body);
 });
+test('projects has no group_name column after migrate (V15, D-15)', async () => {
+  const res = await adminPool().query(
+    `SELECT column_name FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'projects' AND column_name = 'group_name'`
+  );
+  assert.equal(res.rowCount, 0);
+});
+
+test('no workspace keeps a group_order key in settings after migrate (V15, D-15)', async () => {
+  const res = await adminPool().query(`SELECT count(*)::int AS n FROM workspaces WHERE settings ? 'group_order'`);
+  assert.equal(res.rows[0].n, 0);
+});

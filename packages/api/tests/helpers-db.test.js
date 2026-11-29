@@ -51,8 +51,7 @@ test('two projects with the same groupName share one group row and carry its id'
   assert.equal(groups.length, 1);
   assert.equal(a.group_id, groups[0].id);
   assert.equal(b.group_id, groups[0].id);
-  assert.equal(a.group_name, 'Platform');
-  assert.equal(b.group_name, 'Platform');
+  assert.equal('group_name' in a, false, 'projects.group_name was dropped in V15');
 });
 
 test('new groups made through groupName take the next free position', async () => {
@@ -77,7 +76,6 @@ test('createProject with groupId uses that group', async () => {
 test('createProject without groupName or groupId leaves group_id NULL', async () => {
   const project = await db.createProject(orgId, workspaceId, { name: 'Ungrouped' });
   assert.equal(project.group_id, null);
-  assert.equal(project.group_name, null);
 });
 
 test('createDependency stores the given position and defaults to 0', async () => {

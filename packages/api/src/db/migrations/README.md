@@ -51,7 +51,12 @@ V14 is the schema the Phase 3 change engine writes to:
 - `audit_trigger_function()` writes `metadata.change_set_id` from the `app.current_change_set_id`
   setting, and its pinned `search_path` is applied again after the function is replaced.
 
-`projects.group_name` stays until V15 (plan 03-10) drops it.
+## V15 drop projects.group_name
+
+V15 removes the legacy group storage (D-15): `ALTER TABLE projects DROP COLUMN group_name`, and
+`settings.group_order` is deleted from every workspace. After it, group membership is
+`projects.group_id` and group order is `groups.position`. The cleanup runs with user triggers off,
+so it adds no `audit_events` rows. Nothing is lost: V14 already copied every name into `groups`.
 
 ## Demo data: `npm run seed:dev`
 

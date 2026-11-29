@@ -100,8 +100,8 @@ async function findOrCreateGroup(orgId, workspaceId, name) {
 }
 
 /**
- * groupId uses that group; groupName finds or creates the group in the workspace. Both also write
- * the legacy projects.group_name column until V15 (03-10) drops it. With neither, group_id is NULL.
+ * groupId uses that group; groupName finds or creates the group in the workspace; either sets
+ * group_id (projects.group_name was dropped in V15). With neither, group_id is NULL.
  */
 export async function createProject(orgId, workspaceId, { name, groupName, groupId } = {}) {
   let group = null;
@@ -112,8 +112,8 @@ export async function createProject(orgId, workspaceId, { name, groupName, group
     group = await findOrCreateGroup(orgId, workspaceId, groupName);
   }
   const res = await adminPool().query(
-    'INSERT INTO projects (org_id, workspace_id, name, group_name, group_id) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-    [orgId, workspaceId, name, group ? group.name : (groupName ?? null), group ? group.id : null]
+    'INSERT INTO projects (org_id, workspace_id, name, group_id) VALUES ($1, $2, $3, $4) RETURNING *',
+    [orgId, workspaceId, name, group ? group.id : null]
   );
   return res.rows[0];
 }

@@ -89,7 +89,7 @@ async function upsertProjects(client, orgId, workspaceId, projects, groupIds) {
     if (p.group != null && groupId === undefined) {
       throw new Error(`seed: project ${p.name} names unknown group ${p.group}`);
     }
-    // projects.group_name is not written: group_id is the one source (the column goes in V15).
+    // projects.group_name no longer exists (dropped in V15): group_id is the one source.
     const res = await client.query(
       `INSERT INTO projects
          (org_id, workspace_id, name, group_id, at_risk, show_in_timeline, display_order)

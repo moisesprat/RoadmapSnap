@@ -113,8 +113,13 @@ describe('V14 groups, versions and audit stamping', () => {
     assert.equal(byId[ids.none].group_id, null);
     for (const row of res.rows) assert.equal(row.version, 1);
 
-    const kept = await owner.query('SELECT group_name FROM projects WHERE id = $1', [ids.alpha]);
-    assert.equal(kept.rows[0].group_name, 'Alpha', 'projects.group_name stays until V15');
+    // The full run includes V15: the column and the stored order are gone once V14 has used them.
+    const gone = await owner.query(
+      `SELECT 1 FROM information_schema.columns WHERE table_name = 'projects' AND column_name = 'group_name'`
+    );
+    assert.equal(gone.rowCount, 0, 'V15 drops projects.group_name');
+    const ws = await owner.query('SELECT settings FROM workspaces WHERE id = $1', [ids.ws]);
+    assert.equal('group_order' in ws.rows[0].settings, false, 'V15 removes settings.group_order');
   });
 
   it('keeps one of the duplicate dependency rows and gives it position 0', async () => {
