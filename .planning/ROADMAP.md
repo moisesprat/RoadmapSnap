@@ -128,7 +128,7 @@ Plans:
   4. A viewer sees a read-only UI, and the API rejects the viewer's writes
   5. A user can upload a Lite `config.js` and see a preview with a validation report without the file ever being executed, and on confirm gets a new roadmap that renders identically to Lite for that config
 
-**Plans**: 7/19 plans executed
+**Plans**: 8/19 plans executed
 
 Plans:
 **Wave 1**
@@ -143,7 +143,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [x] 03-07-PLAN.md — GET returns the engine snapshot; groups, cycles and delete undo through the DB; seeds, payload helper and adapter on groups
-- [ ] 03-08-PLAN.md — Import core: validateConfig in core, fromLiteConfig/buildLiteImport, Lite-HTML round trip
+- [x] 03-08-PLAN.md — Import core: validateConfig in core, fromLiteConfig/buildLiteImport, Lite-HTML round trip
 - [ ] 03-09-PLAN.md — Side panel tracer (edit and add modes), change-set client and ApiError codes, editor-only Lite-area behavior
 
 **Wave 4** *(blocked on Wave 3 completion)*
@@ -247,7 +247,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 |-------|----------------|--------|-----------|
 | 1. Tenant & Security Foundation | 10/10 | Complete    | 2026-11-21 |
 | 2. Shared Core & Lite-Identical View | 18/18 | Complete    | 2026-11-27 |
-| 3. Change Engine, Manual Editing & Lite Import | 7/19 | In Progress | - |
+| 3. Change Engine, Manual Editing & Lite Import | 8/19 | In Progress | - |
 | 4. Signup, Organizations & Invites | 0/TBD | Not started | - |
 | 5. AI Usage Limits & Natural-Language Edits | 0/TBD | Not started | - |
 | 6. AI Roadmap Generation & Guided Onboarding | 0/TBD | Not started | - |
