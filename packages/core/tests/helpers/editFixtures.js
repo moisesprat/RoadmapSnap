@@ -52,6 +52,8 @@ export function payload(over = {}) {
 
 
 export const P3 = uuid(3);
+export const G2 = uuid(102);
+export const G3 = uuid(103);
 
 /**
  * The base payload plus a third deliverable 'Gateway' (P3) with Portal depending on it (to M1) and Billing depending
@@ -65,6 +67,25 @@ export function payloadWithChain() {
     milestones: { START: '2026-01-10', M1: '2026-03-10' }, dependencies: [],
   });
   p.projects[0].dependencies = [{ task: 'Gateway', task_id: P3, to: 'M1' }];
+  return p;
+}
+
+/**
+ * payloadWithChain with three groups: Platform (G1, holds Portal), Data (G2, holds Billing and Gateway) and Ops (G3, no
+ * members, listed as non-filterable). Positions are 0, 1, 2.
+ */
+export function payloadWithGroups() {
+  const p = payloadWithChain();
+  p.workspace.settings = { ...p.workspace.settings, non_filterable_groups: ['Ops'] };
+  p.groups = [
+    { id: G1, name: 'Platform', position: 0, version: 1 },
+    { id: G2, name: 'Data', position: 1, version: 2 },
+    { id: G3, name: 'Ops', position: 2, version: 4 },
+  ];
+  p.projects[1].group_id = G2;
+  p.projects[1].group_name = 'Data';
+  p.projects[2].group_id = G2;
+  p.projects[2].group_name = 'Data';
   return p;
 }
 
@@ -91,5 +112,7 @@ export function normalized(model) {
     .map((d) => [nameOf(d.taskId), nameOf(d.dependsOnId), d.fromMilestone, d.toMilestone].join('|'))
     .sort();
   const groups = [...model.groups.values()].map((g) => [g.position, g.name]).sort();
-  return { settings: model.workspace.settings, groups, projects, dependencies };
+  // The by-name list has no meaningful order, and an empty list means the same as none.
+  const { non_filterable_groups: nonFilterable, ...settings } = model.workspace.settings;
+  return { settings: { ...settings, non_filterable_groups: [...(nonFilterable || [])].sort() }, groups, projects, dependencies };
 }

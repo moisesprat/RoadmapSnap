@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   apiToRoadmap,
+  buildTimelineModel,
+  buildRoadmapModel,
+  DEFAULT_VIEW_STATE,
   deriveTimelineRange,
   DEFAULT_ENTITY_LABELS,
   DEFAULT_DASHBOARD_TEXT,
@@ -177,4 +180,57 @@ test('round trip: the canonical workflow of a legacy MILESTONES config is the no
   const out = canonicalRoadmap(legacy);
   assert.deepEqual(out.WORKFLOW, normalizeWorkflow(legacy));
   assert.equal(getMilestones(out.WORKFLOW).length > 0, true);
+});
+
+// --- groups table and non-filterable settings (D-18) ---
+test('apiToRoadmap: GROUP_ORDER comes from payload.groups ordered by position', () => {
+  const payload = { ...api([project()]), groups: [{ name: 'B', position: 0 }, { name: 'A', position: 1 }] };
+  assert.deepEqual(apiToRoadmap(payload, { today: TODAY }).GROUP_ORDER, ['B', 'A']);
+  const reversed = { ...api([project()]), groups: [{ name: 'A', position: 1 }, { name: 'B', position: 0 }, { name: 'C', position: 2 }] };
+  assert.deepEqual(apiToRoadmap(reversed, { today: TODAY }).GROUP_ORDER, ['B', 'A', 'C']);
+});
+
+test('apiToRoadmap: payload.groups wins over the legacy settings.group_order', () => {
+  const payload = { ...api([project()], { group_order: ['X', 'Y'] }), groups: [{ name: 'B', position: 0 }, { name: 'A', position: 1 }] };
+  assert.deepEqual(apiToRoadmap(payload, { today: TODAY }).GROUP_ORDER, ['B', 'A']);
+});
+
+test('apiToRoadmap: without payload.groups the legacy settings.group_order path still works', () => {
+  const out = apiToRoadmap(api([project()], { group_order: ['B', 'A'] }), { today: TODAY });
+  assert.deepEqual(out.GROUP_ORDER, ['B', 'A']);
+});
+
+test('apiToRoadmap: an empty groups array gives an empty GROUP_ORDER (alphabetical sections)', () => {
+  const out = apiToRoadmap({ ...api([project()]), groups: [] }, { today: TODAY });
+  assert.deepEqual(out.GROUP_ORDER, []);
+});
+
+test('apiToRoadmap: settings.non_filterable_groups becomes NON_FILTERABLE_GROUPS', () => {
+  const out = apiToRoadmap(api([project()], { non_filterable_groups: ['A'] }), { today: TODAY });
+  assert.deepEqual(out.NON_FILTERABLE_GROUPS, ['A']);
+});
+
+test('apiToRoadmap: NON_FILTERABLE_GROUPS is absent unless the setting is an array of strings', () => {
+  for (const value of [undefined, 'A', ['A', 1], null, { 0: 'A' }]) {
+    const out = apiToRoadmap(api([project()], { non_filterable_groups: value }), { today: TODAY });
+    assert.equal('NON_FILTERABLE_GROUPS' in out, false, JSON.stringify(value));
+  }
+});
+
+test('apiToRoadmap: group names that look like object keys survive in both lists', () => {
+  const payload = { ...api([project({ group_name: '__proto__' })], { non_filterable_groups: ['__proto__'] }), groups: [{ name: '__proto__', position: 0 }, { name: 'constructor', position: 1 }] };
+  const out = apiToRoadmap(payload, { today: TODAY });
+  assert.deepEqual(out.GROUP_ORDER, ['__proto__', 'constructor']);
+  assert.deepEqual(out.NON_FILTERABLE_GROUPS, ['__proto__']);
+});
+
+test('an empty group adds no timeline section', () => {
+  const payload = {
+    ...api([project({ id: 'p1', name: 'A', group_name: 'Full' })]),
+    groups: [{ name: 'Empty', position: 0 }, { name: 'Full', position: 1 }],
+  };
+  const config = apiToRoadmap(payload, { today: TODAY });
+  const roadmap = buildRoadmapModel({ config, state: { ...structuredClone({ ...DEFAULT_VIEW_STATE }) }, today: TODAY, theme: 'light' });
+  const sections = buildTimelineModel(roadmap).sections.map((section) => (section.kind === 'group' ? section.name : section.kind));
+  assert.deepEqual(sections, ['Full', 'ungrouped']);
 });

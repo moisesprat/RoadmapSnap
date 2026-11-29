@@ -10,7 +10,7 @@ import {
   OP_TYPES,
   OPS_JSON_SCHEMA,
 } from '../src/index.js';
-import { uuid, makeNewId, payload, payloadWithChain, G1, P1, P2, P3, SIBLING } from './helpers/editFixtures.js';
+import { uuid, makeNewId, payload, payloadWithChain, payloadWithGroups, G1, G2, G3, P1, P2, P3, SIBLING } from './helpers/editFixtures.js';
 
 const TODAY = '15/04/2026';
 
@@ -800,4 +800,219 @@ test('task.delete after dependency.add in one set restores only the edges the de
   assert.equal(result.ok, true, JSON.stringify(result.errors));
   const adds = result.inverse.ops.filter((o) => o.op === 'dependency.add');
   assert.equal(adds.some((o) => o.dependsOn === P2 && o.task !== P2), false);
+});
+
+// --- group.create / group.rename / group.move / group.delete (D-14, D-16, D-18) ---
+const groupRun = (ops, expected, opts = {}) => applyOps(payloadToModel(payloadWithGroups()), ops, { newId: makeNewId(), expected, ...opts });
+const positions = (result) => Object.fromEntries([...result.model.groups.values()].map((g) => [g.name, g.position]));
+
+test('group.create appends at the end; the new group is inserted, versioned 1 and not touched', () => {
+  const result = groupRun([{ op: 'group.create', ref: 'g1', name: 'Mobile' }], {});
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  const id = result.created.g1;
+  assert.deepEqual(result.resolved.groups.insert, [{ id, name: 'Mobile', position: 3 }]);
+  assert.deepEqual(result.resolved.groups.update, []);
+  assert.deepEqual(result.resolved.groups.delete, []);
+  assert.deepEqual(result.touched.groups, []);
+  assert.equal(result.versions[id], 1);
+  assert.deepEqual(result.inverse, { ops: [{ op: 'group.delete', id }], expected: { [id]: 1 } });
+  assert.equal(result.resolved.settings, null);
+});
+
+test('group.create at position 0 inserts first and shifts the rest without bumping their versions', () => {
+  const result = groupRun([{ op: 'group.create', name: 'Mobile', position: 0 }], {});
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(positions(result), { Mobile: 0, Platform: 1, Data: 2, Ops: 3 });
+  assert.deepEqual(result.resolved.groups.update, [
+    { id: G1, name: 'Platform', position: 1 },
+    { id: G2, name: 'Data', position: 2 },
+    { id: G3, name: 'Ops', position: 3 },
+  ]);
+  assert.deepEqual(result.touched.groups, []);
+  assert.equal(Object.hasOwn(result.versions, G1), false);
+  assert.equal(result.model.groups.get(G1).version, 1);
+});
+
+test('group.create with a position past the end appends', () => {
+  const result = groupRun([{ op: 'group.create', name: 'Mobile', position: 99 }], {});
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(positions(result), { Platform: 0, Data: 1, Ops: 2, Mobile: 3 });
+  assert.deepEqual(result.resolved.groups.update, []);
+});
+
+test('group.create with nonFilterable true adds the name to settings.non_filterable_groups', () => {
+  const result = groupRun([{ op: 'group.create', name: 'Legal', nonFilterable: true }], {});
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(result.resolved.settings, { nonFilterableGroups: ['Ops', 'Legal'] });
+  assert.deepEqual(result.model.workspace.settings.non_filterable_groups, ['Ops', 'Legal']);
+  assert.deepEqual(modelToPayload(result.model).workspace.settings.non_filterable_groups, ['Ops', 'Legal']);
+});
+
+test('group.create with nonFilterable true starts the list when settings had none', () => {
+  const result = applyOps(model(), [{ op: 'group.create', name: 'Legal', nonFilterable: true }], { newId: makeNewId() });
+  assert.deepEqual(result.resolved.settings, { nonFilterableGroups: ['Legal'] });
+});
+
+test('DUPLICATE_NAME: a group name that exists exactly is refused with the group message', () => {
+  for (const name of ['Platform', '  Platform  ']) {
+    const result = groupRun([{ op: 'group.create', name }], {});
+    assertNothingResolved(result);
+    assert.deepEqual(codes(result), ['DUPLICATE_NAME']);
+    assert.equal(result.errors[0].message, 'A group named "Platform" already exists.');
+  }
+});
+
+test('group names are exact: another case or a normalized form is a different name', () => {
+  const result = groupRun([
+    { op: 'group.create', name: 'platform' },
+    { op: 'group.create', name: 'Cafe\u0301' },
+    { op: 'group.create', name: 'Caf\u00e9' },
+  ], {});
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+});
+
+test('group names: empty and over-long names are refused', () => {
+  assert.deepEqual(codes(groupRun([{ op: 'group.create', name: '   ' }], {})), ['EMPTY_NAME']);
+  assert.deepEqual(codes(groupRun([{ op: 'group.create', name: 'x'.repeat(201) }], {})), ['NAME_TOO_LONG']);
+  assert.equal(groupRun([{ op: 'group.create', name: 'x'.repeat(200) }], {}).ok, true);
+});
+
+test('group.create: two creates of one name in a set, and a ref shared with a deliverable, fail', () => {
+  assert.deepEqual(codes(groupRun([{ op: 'group.create', name: 'Mobile' }, { op: 'group.create', name: 'Mobile' }], {})), ['DUPLICATE_NAME']);
+  assert.deepEqual(codes(groupRun([{ op: 'task.create', ref: 'x', name: 'A' }, { op: 'group.create', ref: 'x', name: 'B' }], {})), ['DUPLICATE_REF']);
+});
+
+test('a task can join a group created earlier in the same set', () => {
+  const result = groupRun([
+    { op: 'group.create', ref: 'g1', name: 'Mobile' },
+    { op: 'task.create', ref: 't1', name: 'App', group: 'g1' },
+    { op: 'task.update', id: P1, patch: { group: 'g1' } },
+  ], { [P1]: 3 });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.equal(result.model.projects.get(result.created.t1).groupId, result.created.g1);
+  assert.equal(result.model.projects.get(P1).groupId, result.created.g1);
+});
+
+test('group.move renumbers contiguously and bumps only the moved group', () => {
+  const result = groupRun([{ op: 'group.move', id: G1, toIndex: 2 }], { [G1]: 1 });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(positions(result), { Data: 0, Ops: 1, Platform: 2 });
+  assert.deepEqual(result.touched.groups, [G1]);
+  assert.deepEqual(result.versions, { [G1]: 2 });
+  assert.equal(result.model.groups.get(G2).version, 2);
+  assert.deepEqual(result.resolved.groups.update, [
+    { id: G1, name: 'Platform', position: 2 },
+    { id: G2, name: 'Data', position: 0 },
+    { id: G3, name: 'Ops', position: 1 },
+  ]);
+  assert.deepEqual(result.inverse, { ops: [{ op: 'group.move', id: G1, toIndex: 0 }], expected: { [G1]: 2 } });
+});
+
+test('group.move clamps toIndex to the last position and moves up too', () => {
+  assert.deepEqual(positions(groupRun([{ op: 'group.move', id: G1, toIndex: 99 }], { [G1]: 1 })), { Data: 0, Ops: 1, Platform: 2 });
+  const up = groupRun([{ op: 'group.move', id: G3, toIndex: 0 }], { [G3]: 4 });
+  assert.deepEqual(positions(up), { Ops: 0, Platform: 1, Data: 2 });
+  assert.deepEqual(up.inverse.ops, [{ op: 'group.move', id: G3, toIndex: 2 }]);
+});
+
+test('group.rename renames, bumps the group and restores the old name on undo', () => {
+  const result = groupRun([{ op: 'group.rename', id: G1, name: ' Core ' }], { [G1]: 1 });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.equal(result.model.groups.get(G1).name, 'Core');
+  assert.deepEqual(result.resolved.groups.update, [{ id: G1, name: 'Core', position: 0 }]);
+  assert.deepEqual(result.touched.groups, [G1]);
+  assert.deepEqual(result.inverse, { ops: [{ op: 'group.rename', id: G1, name: 'Platform' }], expected: { [G1]: 2 } });
+  assert.equal(modelToPayload(result.model).projects.find((p) => p.id === P1).group_name, 'Core');
+  assert.equal(result.resolved.settings, null);
+});
+
+test('group.rename of a non-filterable group renames its entry in the settings list', () => {
+  const result = groupRun([{ op: 'group.rename', id: G3, name: 'Operations' }], { [G3]: 4 });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(result.resolved.settings, { nonFilterableGroups: ['Operations'] });
+  assert.deepEqual(result.model.workspace.settings.non_filterable_groups, ['Operations']);
+});
+
+test('group.rename: a taken name is DUPLICATE_NAME, the group own name is not', () => {
+  assert.deepEqual(codes(groupRun([{ op: 'group.rename', id: G1, name: 'Data' }], { [G1]: 1 })), ['DUPLICATE_NAME']);
+  assert.equal(groupRun([{ op: 'group.rename', id: G1, name: 'Platform' }], { [G1]: 1 }).ok, true);
+});
+
+test('group ops: an unknown group id is NOT_FOUND and a stale group version is CONFLICT', () => {
+  assert.deepEqual(codes(groupRun([{ op: 'group.rename', id: SIBLING, name: 'X' }], { [SIBLING]: 1 })), ['NOT_FOUND']);
+  const stale = groupRun([{ op: 'group.move', id: G1, toIndex: 1 }], { [G1]: 9 });
+  assert.deepEqual(codes(stale), ['CONFLICT']);
+  assert.deepEqual(stale.errors[0].conflicts, [{ kind: 'group', id: G1, expected: 9, actual: 1 }]);
+  assert.deepEqual(codes(groupRun([{ op: 'group.delete', id: G1 }], {})), ['MISSING_VERSION']);
+});
+
+test('group.delete removes the group, closes the gap and sets every member group to null', () => {
+  const result = groupRun([{ op: 'group.delete', id: G2 }], { [G2]: 2 });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(result.resolved.groups.delete, [G2]);
+  assert.deepEqual(result.resolved.groups.update, [{ id: G3, name: 'Ops', position: 1 }]);
+  assert.equal(result.model.groups.has(G2), false);
+  assert.deepEqual(positions(result), { Platform: 0, Ops: 1 });
+  assert.equal(result.model.projects.get(P2).groupId, null);
+  assert.equal(result.model.projects.get(P3).groupId, null);
+  assert.equal(result.model.projects.get(P1).groupId, G1);
+  assert.deepEqual(result.touched.projects, [P2, P3]);
+  assert.deepEqual(result.touched.groups, []);
+  assert.deepEqual(result.versions, { [P2]: 6, [P3]: 3 });
+  assert.deepEqual(result.resolved.projects, { insert: [], update: [], delete: [] });
+  assert.equal(modelToPayload(result.model).projects.find((p) => p.id === P2).group_name, null);
+});
+
+test('group.delete: the inverse is group.create plus task.update for each member, at the predicted versions', () => {
+  const result = groupRun([{ op: 'group.delete', id: G2 }], { [G2]: 2 });
+  assert.deepEqual(result.inverse.ops, [
+    { op: 'group.create', ref: 'restore_1', name: 'Data', position: 1, nonFilterable: false },
+    { op: 'task.update', id: P2, patch: { group: 'restore_1' } },
+    { op: 'task.update', id: P3, patch: { group: 'restore_1' } },
+  ]);
+  assert.deepEqual(result.inverse.expected, { [P2]: 6, [P3]: 3 });
+});
+
+test('group.delete of a non-filterable group removes its name from the settings list and undoes the flag', () => {
+  const result = groupRun([{ op: 'group.delete', id: G3 }], { [G3]: 4 });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(result.resolved.settings, { nonFilterableGroups: [] });
+  assert.deepEqual(result.model.workspace.settings.non_filterable_groups, []);
+  assert.deepEqual(result.inverse.ops, [{ op: 'group.create', ref: 'restore_1', name: 'Ops', position: 2, nonFilterable: true }]);
+});
+
+test('group.delete: a task.update that joins the group earlier in the set leaves the final row group null', () => {
+  const result = groupRun([
+    { op: 'task.update', id: P1, patch: { group: G2 } },
+    { op: 'group.delete', id: G2 },
+  ], { [P1]: 3, [G2]: 2 });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(result.resolved.projects.update.map((row) => [row.id, row.groupId]), [[P1, null]]);
+  assert.deepEqual(result.touched.projects.sort(), [P1, P2, P3].sort());
+});
+
+test('group names that look like object keys are ordinary names', () => {
+  const result = groupRun([
+    { op: 'group.create', ref: 'g1', name: '__proto__' },
+    { op: 'group.create', name: 'constructor', nonFilterable: true },
+    { op: 'group.rename', id: G1, name: 'toString' },
+  ], { [G1]: 1 });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(positions(result), Object.fromEntries([['toString', 0], ['Data', 1], ['Ops', 2], ['__proto__', 3], ['constructor', 4]]));
+  assert.deepEqual(result.model.workspace.settings.non_filterable_groups, ['Ops', 'constructor']);
+  assert.equal(Object.getPrototypeOf(positions(result)), Object.prototype);
+  const taken = groupRun([{ op: 'group.create', name: '__proto__' }, { op: 'group.create', name: '__proto__' }], {});
+  assert.deepEqual(codes(taken), ['DUPLICATE_NAME']);
+});
+
+test('group ops never mutate the input model', () => {
+  const m = payloadToModel(payloadWithGroups());
+  const snapshot = structuredClone(modelToPayload(m));
+  applyOps(m, [
+    { op: 'group.create', name: 'Mobile', position: 0, nonFilterable: true },
+    { op: 'group.rename', id: G3, name: 'Operations' },
+    { op: 'group.move', id: G1, toIndex: 2 },
+    { op: 'group.delete', id: G2 },
+  ], { newId: makeNewId(), expected: { [G3]: 4, [G1]: 1, [G2]: 2 } });
+  assert.deepEqual(modelToPayload(m), snapshot);
 });

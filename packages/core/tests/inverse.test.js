@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOps, payloadToModel, validateOps } from '../src/index.js';
-import { uuid, makeNewId, payload, payloadWithChain, normalized, G1, P1, P2, P3 } from './helpers/editFixtures.js';
+import { uuid, makeNewId, payload, payloadWithChain, payloadWithGroups, normalized, G1, G2, G3, P1, P2, P3 } from './helpers/editFixtures.js';
 
 // D-12: applying a change set and then its inverse returns a model equal to the original, modulo ids, versions and
 // displayOrder. Each case lists the ops, the loaded versions and (for the model) the fixture to start from.
@@ -65,6 +65,132 @@ const CASES = [
       { op: 'milestone.set', task: P1, key: 'M2', date: '2026-09-09' },
     ],
     expected: { [P1]: 3 },
+  },
+  {
+    name: 'dependency.add with default and explicit keys',
+    base: payloadWithChain,
+    ops: [
+      { op: 'dependency.add', task: P2, dependsOn: P3 },
+      { op: 'dependency.add', task: P2, dependsOn: P3, fromMilestone: 'M1', toMilestone: 'M2' },
+    ],
+    expected: { [P2]: 5 },
+  },
+  {
+    name: 'dependency.remove of both an explicit and a default edge',
+    base: payloadWithChain,
+    ops: [
+      { op: 'dependency.remove', task: P1, dependsOn: P3, toMilestone: 'M1' },
+      { op: 'dependency.remove', task: P2, dependsOn: P1, fromMilestone: 'M1' },
+    ],
+    expected: { [P1]: 3, [P2]: 5 },
+  },
+  {
+    name: 'task.delete with an inbound and an outbound edge',
+    base: payloadWithChain,
+    ops: [{ op: 'task.delete', id: P1 }],
+    expected: { [P1]: 3 },
+  },
+  {
+    name: 'dependency.add then task.delete of the same deliverable',
+    base: payloadWithChain,
+    ops: [
+      { op: 'dependency.add', task: P2, dependsOn: P3 },
+      { op: 'task.delete', id: P2 },
+    ],
+    expected: { [P2]: 5 },
+  },
+  {
+    name: 'dependency.remove then task.delete of the blocker',
+    base: payloadWithChain,
+    ops: [
+      { op: 'dependency.remove', task: P2, dependsOn: P1, fromMilestone: 'M1' },
+      { op: 'task.delete', id: P1 },
+    ],
+    expected: { [P1]: 3, [P2]: 5 },
+  },
+  {
+    name: 'group.create at the front, flagged non-filterable',
+    base: payloadWithGroups,
+    ops: [{ op: 'group.create', ref: 'g1', name: 'Mobile', position: 0, nonFilterable: true }],
+    expected: {},
+  },
+  {
+    name: 'group.create used by a new task',
+    base: payloadWithGroups,
+    ops: [
+      { op: 'group.create', ref: 'g1', name: 'Mobile' },
+      { op: 'task.create', ref: 't1', name: 'App', group: 'g1' },
+    ],
+    expected: {},
+  },
+  {
+    name: 'group.rename of a non-filterable group',
+    base: payloadWithGroups,
+    ops: [{ op: 'group.rename', id: G3, name: 'Operations' }],
+    expected: { [G3]: 4 },
+  },
+  {
+    name: 'group.move down and up',
+    base: payloadWithGroups,
+    ops: [
+      { op: 'group.move', id: G1, toIndex: 2 },
+      { op: 'group.move', id: G3, toIndex: 0 },
+    ],
+    expected: { [G1]: 1, [G3]: 4 },
+  },
+  {
+    name: 'group.delete with members',
+    base: payloadWithGroups,
+    ops: [{ op: 'group.delete', id: G2 }],
+    expected: { [G2]: 2 },
+  },
+  {
+    name: 'group.delete of a non-filterable group',
+    base: payloadWithGroups,
+    ops: [{ op: 'group.delete', id: G3 }],
+    expected: { [G3]: 4 },
+  },
+  {
+    name: 'group.delete of the first group with members, flags and later groups',
+    base: payloadWithGroups,
+    ops: [{ op: 'group.delete', id: G1 }],
+    expected: { [G1]: 1 },
+  },
+  {
+    name: 'group.rename then group.delete of the same group',
+    base: payloadWithGroups,
+    ops: [
+      { op: 'group.rename', id: G2, name: 'Warehouse' },
+      { op: 'group.delete', id: G2 },
+    ],
+    expected: { [G2]: 2 },
+  },
+  {
+    name: 'group.delete then task.delete of a former member',
+    base: payloadWithGroups,
+    ops: [
+      { op: 'group.delete', id: G2 },
+      { op: 'task.delete', id: P3 },
+    ],
+    expected: { [G2]: 2, [P3]: 2 },
+  },
+  {
+    name: 'task.update moves a member out and group.delete follows',
+    base: payloadWithGroups,
+    ops: [
+      { op: 'task.update', id: P2, patch: { group: null } },
+      { op: 'group.delete', id: G2 },
+    ],
+    expected: { [P2]: 5, [G2]: 2 },
+  },
+  {
+    name: 'task.update moves a task into a group that group.delete then removes',
+    base: payloadWithGroups,
+    ops: [
+      { op: 'task.update', id: P1, patch: { group: G2 } },
+      { op: 'group.delete', id: G2 },
+    ],
+    expected: { [P1]: 3, [G2]: 2 },
   },
 ];
 
