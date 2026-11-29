@@ -72,6 +72,26 @@ test('api-ci.yml: Node 24 and workspace commands from the root lockfile', () => 
     assert.ok(!api.includes('cd packages/api'), 'api-ci.yml must not cd into packages/api');
 });
 
+test('api-ci.yml reruns on core and schema changes (push and pull_request paths)', () => {
+    const api = read('.github/workflows/api-ci.yml');
+    const pathLines = api.split('\n').filter((line) => /^\s*paths\s*:/.test(line));
+    assert.equal(pathLines.length, 2, 'api-ci.yml must declare a push and a pull_request paths list');
+    for (const line of pathLines) {
+        for (const entry of ['packages/core/**', 'schema/**']) {
+            assert.ok(line.includes(`'${entry}'`), `api-ci.yml paths must include ${entry}: ${line.trim()}`);
+        }
+    }
+});
+
+test('parity.yml PATTERN reruns parity when packages/api changes', () => {
+    const parity = read('.github/workflows/parity.yml');
+    const pattern = parity.split('\n').find((line) => line.includes("PATTERN='"));
+    assert.ok(pattern, 'parity.yml must declare PATTERN');
+    const alternation = pattern.match(/packages\/\(([^)]*)\)\//);
+    assert.ok(alternation, 'PATTERN must contain a packages/(...)/ alternation');
+    assert.ok(alternation[1].split('|').includes('api'), `PATTERN packages alternation must include api: ${alternation[1]}`);
+});
+
 test('parity.yml: always reports, pinned image equals the Playwright version, heavy steps gated in-job', () => {
     const parity = read('.github/workflows/parity.yml');
     const filterLines = parity.split('\n').filter((line) => /^\s*paths(-ignore)?\s*:/.test(line));
