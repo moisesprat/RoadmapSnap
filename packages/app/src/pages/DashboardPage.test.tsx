@@ -1,7 +1,7 @@
 // The SaaS page end to end with mocked API responses: workspaces and projects load through TanStack Query, core
 // apiToRoadmap adapts the raw payload, and the .lite-area equals Lite's own page for the same data (D-02, D-15).
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import DashboardPage from './DashboardPage'
 import { Auth0TestProvider } from '../test/auth0Stub'
@@ -27,6 +27,8 @@ interface Routes {
   me?: unknown
   /** HTTP status for PATCH /auth/me (default 200). */
   patchStatus?: number
+  /** Runs when a change set is posted, so a test can swap the payload the next refetch answers with. */
+  onChangeSet?: () => void
 }
 
 const ME = { sub: 's', email: 'e', name: 'n', preferences: { theme: 'light' }, role: 'editor', orgId: 'o', orgs: [] }
@@ -45,6 +47,7 @@ function stubApi(routes: Routes) {
     }
     if (url.endsWith('/api/v1/workspaces') && routes.workspaces !== undefined) return jsonResponse(routes.workspaces)
     if (url.endsWith('/changesets') && _init?.method === 'POST') {
+      routes.onChangeSet?.()
       return jsonResponse({ changeSetId: 'c1', created: {}, versions: {}, inverse: [], warnings: [] })
     }
     if (/\/api\/v1\/workspaces\/[^/]+\/projects$/.test(url) && routes.projects !== undefined) {
@@ -206,27 +209,30 @@ describe('DashboardPage empty states', () => {
     ).toBeInTheDocument()
   })
 
-  it('renders the Lite area with the editor notice when a workspace has no projects', async () => {
+  it('renders the Lite area with the editor notice when a workspace has no deliverables', async () => {
     stubApi({ workspaces: ONE_WORKSPACE, projects: { ...roadmapToApi(minimalConfig), projects: [] } })
     const { container } = renderPage()
     expect(
-      await screen.findByText('This workspace has no projects yet. Use Add project to create the first one.'),
+      await screen.findByText(
+        'This workspace has no deliverables yet. Use Add deliverable to create the first one, or Import Lite config to start from an existing roadmap.',
+      ),
     ).toBeInTheDocument()
     expect(container.querySelector('.lite-area .summary-dashboard')).not.toBeNull()
     expect(container.querySelectorAll('.data-source-row').length).toBe(0)
     const region = container.querySelector('[role="status"][aria-live="polite"]')
-    expect(region?.textContent).toContain('This workspace has no projects yet.')
+    expect(region?.textContent).toContain('This workspace has no deliverables yet.')
   })
 
-  it('shows the shorter notice to viewers', async () => {
+  it('shows the shorter notice and the View only badge to viewers', async () => {
     stubApi({
       workspaces: ONE_WORKSPACE,
       projects: { ...roadmapToApi(minimalConfig), projects: [] },
       me: { ...ME, role: 'viewer' },
     })
     renderPage()
-    expect(await screen.findByText('This workspace has no projects yet.')).toBeInTheDocument()
-    expect(screen.queryByText(/Use Add project/)).toBeNull()
+    expect(await screen.findByText('This workspace has no deliverables yet.')).toBeInTheDocument()
+    expect(screen.queryByText(/Use Add deliverable/)).toBeNull()
+    expect(screen.queryByText(/Import Lite config/)).toBeNull()
   })
 
   it('shows Workflow not configured for a workspace without workflow steps', async () => {
@@ -371,5 +377,57 @@ describe('DashboardPage editing entry points (D-01, D-04)', () => {
     fireEvent.click(container.querySelector('.gantt-bar') as Element)
     expect(screen.queryByRole('heading', { name: 'Edit deliverable' })).toBeNull()
     expect(document.querySelector('dialog[open]')).toBeNull()
+  })
+})
+
+describe('DashboardPage header actions (D-02, D-04)', () => {
+  it('lets an editor add a deliverable from the header and shows the new row after the refetch', async () => {
+    const config = structuredClone(minimalConfig)
+    config.DELIVERABLES.push({ name: 'Brand new deliverable', milestones: {} })
+    const before = roadmapToApi(minimalConfig)
+    const after = roadmapToApi(config)
+    const routes: Routes = {
+      workspaces: ONE_WORKSPACE,
+      projects: before,
+      onChangeSet: () => {
+        routes.projects = after
+      },
+    }
+    const fetchMock = stubApi(routes)
+    const { container } = renderPage()
+    await waitFor(() => expect(container.querySelector('.lite-area')).not.toBeNull())
+    expect(container.textContent).not.toContain('Brand new deliverable')
+
+    const add = await screen.findByRole('button', { name: 'Add deliverable' })
+    await waitFor(() => expect(add).toBeEnabled())
+    fireEvent.click(add)
+    const heading = await screen.findByRole('heading', { name: 'Add deliverable' })
+    const dialog = heading.closest('dialog') as HTMLDialogElement
+    expect(dialog.hasAttribute('open')).toBe(true)
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('')
+
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Brand new deliverable' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add deliverable' }))
+
+    await waitFor(() => expect(container.textContent).toContain('Brand new deliverable'))
+    const posts = fetchMock.mock.calls.filter(([url, init]) => String(url).endsWith('/changesets') && init?.method === 'POST')
+    expect(posts).toHaveLength(1)
+    // Assert the op kind, name and expected map, not the whole op: later plans add more add-mode fields to the op.
+    const body = JSON.parse(String(posts[0][1]?.body)) as { ops: { op: string; name?: string }[]; expected: unknown }
+    expect(body.ops).toHaveLength(1)
+    expect(body.ops[0].op).toBe('task.create')
+    expect(body.ops[0].name).toBe('Brand new deliverable')
+    expect(body.expected).toEqual({})
+    await waitFor(() => expect(dialog.hasAttribute('open')).toBe(false))
+  })
+
+  it('gives a viewer the View only badge and no Add deliverable button', async () => {
+    const fetchMock = stubApi({ workspaces: ONE_WORKSPACE, projects: roadmapToApi(minimalConfig), me: { ...ME, role: 'viewer' } })
+    const { container } = renderPage()
+    await waitFor(() => expect(container.querySelector('.lite-area')).not.toBeNull())
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/auth/me'))).toBe(true))
+    const badge = screen.getByText('View only')
+    expect(badge).toHaveAttribute('title', 'You can view this roadmap but not change it.')
+    expect(screen.queryByRole('button', { name: 'Add deliverable' })).toBeNull()
   })
 })

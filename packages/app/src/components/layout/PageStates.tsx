@@ -1,11 +1,9 @@
 // The states of the SaaS page that are not the Lite area (UI-SPEC "Copywriting Contract / SaaS chrome", "Loading"):
 // loading skeleton, load error, expired session, empty workspace list, workflow not configured and the notice
 // region. Chrome typography is 14/400 body, 12/600 label and 18/600 heading; colors are shared-token classes only.
-// Copy names no env var and no tenant domain.
+// Copy names no env var and no tenant domain. Button classes come from chromeClasses.
 import type { ReactNode } from 'react'
-
-const PRIMARY_BUTTON =
-  'h-8 rounded-sm bg-accent px-4 text-14 font-600 text-on-accent hover:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2'
+import { primaryButton } from './chromeClasses'
 
 // Fixed heights (filter bar, dashboard, timeline) keep the layout still when the Lite area mounts. The pulse is a
 // motion-safe variant, so prefers-reduced-motion: reduce turns it off.
@@ -54,7 +52,7 @@ export function LoadError({ message, onRetry }: LoadErrorProps) {
       <p className="text-14 font-400 text-text-dark">
         Check your connection and try again. If it keeps failing, sign out and back in.
       </p>
-      <button type="button" className={`${PRIMARY_BUTTON} mt-2`} onClick={onRetry}>
+      <button type="button" className={`${primaryButton} mt-2`} onClick={onRetry}>
         Retry loading
       </button>
       {message ? <p className="text-12 font-600 text-text-light">{message}</p> : null}
@@ -70,7 +68,7 @@ export function SessionExpired({ onSignIn }: SessionExpiredProps) {
   return (
     <StateBlock title="Your session has expired" role="alert" titleClass="text-danger">
       <p className="text-14 font-400 text-text-dark">Sign in again to continue.</p>
-      <button type="button" className={`${PRIMARY_BUTTON} mt-2`} onClick={onSignIn}>
+      <button type="button" className={`${primaryButton} mt-2`} onClick={onSignIn}>
         Sign in
       </button>
     </StateBlock>

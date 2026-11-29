@@ -1,15 +1,15 @@
-// The thin SaaS header above the Lite area (D-02, UI-SPEC "Header, left to right"): product name, workspace select,
-// flexible space, Manage projects, Add project (editors and admins) and the account menu. It scrolls away with the
-// page on purpose: Lite's .filter-bar pins itself at top: 10px, and a pinned header would cover it or force a
-// different offset, which breaks parity. The header is `relative z-[110]`: a stacking context above Lite's sticky
-// .filter-bar (z-index 100 in packages/tokens/lite.css), so the account menu dropdown, which is z-50 inside this
-// context, paints over the filter bar. The project dialogs open from here, render in the top layer (native dialog) so
-// the z-index does not affect them, and never touch the Lite area's view state (D-03).
-import { useState } from 'react'
-import type { ProjectRow, WorkspaceSummary } from '../../api/client'
+// The thin SaaS header above the Lite area (D-02, D-04, UI-SPEC "Header, left to right"): product name, workspace
+// select, flexible space, then Add deliverable for editors and admins or the View only badge for viewers, and the
+// account menu. It scrolls away with the page on purpose: Lite's .filter-bar pins itself at top: 10px, and a pinned
+// header would cover it or force a different offset, which breaks parity. The header is `relative z-[110]`: a
+// stacking context above Lite's sticky .filter-bar (z-index 100 in packages/tokens/lite.css), so the account menu
+// dropdown, which is z-50 inside this context, paints over the filter bar. Add deliverable only reports the click;
+// the page opens the side panel, which renders in the top layer (native dialog) and never touches the Lite area's
+// view state. Gating on the role is cosmetic: the API answers 403 to a viewer's write regardless.
+import type { WorkspaceSummary } from '../../api/client'
 import { useRole } from '../../hooks/useRole'
-import ProjectFormModal from '../projects/ProjectFormModal'
-import ProjectsDialog from '../projects/ProjectsDialog'
+import ViewOnlyBadge from '../edit/ViewOnlyBadge'
+import { primaryButton } from './chromeClasses'
 import UserMenu from './UserMenu'
 
 interface SaasHeaderProps {
@@ -18,32 +18,25 @@ interface SaasHeaderProps {
   /** The selected workspace, or null while none is selected. */
   workspaceId: string | null
   onWorkspaceChange: (id: string) => void
-  /** The selected workspace's projects, for the Manage projects dialog. */
-  projects: ProjectRow[]
+  /** Editors' Add deliverable: the page opens the side panel in add mode. */
+  onAddDeliverable: () => void
 }
-
-const PRIMARY_BUTTON =
-  'h-8 rounded-sm bg-accent px-4 text-14 font-600 text-on-accent hover:brightness-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50'
-const SECONDARY_BUTTON =
-  'h-8 rounded-sm border border-border bg-bg-white px-4 text-14 font-400 text-text-dark hover:bg-bg-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50'
 
 export default function SaasHeader({
   workspaces,
   workspacesLoading,
   workspaceId,
   onWorkspaceChange,
-  projects,
+  onAddDeliverable,
 }: SaasHeaderProps) {
   const { can } = useRole()
-  const [manageOpen, setManageOpen] = useState(false)
-  const [addOpen, setAddOpen] = useState(false)
   const noWorkspaces = !workspacesLoading && workspaces.length === 0
   const selectDisabled = workspacesLoading || noWorkspaces
   const hasWorkspace = workspaceId !== null
 
   return (
     <header className="saas-header relative z-[110] border-b border-border bg-bg-white text-text-dark">
-      <div className="mx-auto flex min-h-12 max-w-screen flex-wrap items-center gap-2 px-page py-2 md:h-12 md:flex-nowrap md:py-0">
+      <div className="mx-auto flex min-h-12 max-w-screen flex-wrap items-center gap-2 px-page py-2">
         <span className="text-18 font-600 leading-tight text-text-dark">RoadmapSnap</span>
         <select
           aria-label="Workspace"
@@ -67,27 +60,15 @@ export default function SaasHeader({
           )}
         </select>
         <div className="flex-1" />
-        <button type="button" className={SECONDARY_BUTTON} disabled={!hasWorkspace} onClick={() => setManageOpen(true)}>
-          Manage projects
-        </button>
-        {can('editor') && (
-          <button type="button" className={PRIMARY_BUTTON} disabled={!hasWorkspace} onClick={() => setAddOpen(true)}>
-            Add project
+        {can('editor') ? (
+          <button type="button" className={primaryButton} disabled={!hasWorkspace} onClick={onAddDeliverable}>
+            Add deliverable
           </button>
+        ) : (
+          <ViewOnlyBadge />
         )}
         <UserMenu />
       </div>
-      {hasWorkspace && (
-        <>
-          <ProjectsDialog
-            isOpen={manageOpen}
-            onClose={() => setManageOpen(false)}
-            projects={projects}
-            workspaceId={workspaceId}
-          />
-          <ProjectFormModal isOpen={addOpen} onClose={() => setAddOpen(false)} workspaceId={workspaceId} />
-        </>
-      )}
     </header>
   )
 }

@@ -1,11 +1,11 @@
-// The SaaS header (D-02) and the dialogs it opens (D-03): role gating, the workspace select states, the projects
-// dialog count and the project form opening from Add project.
+// The SaaS header (D-02, D-04): role gating (Add deliverable for editors, the View only badge for viewers), the
+// workspace select states and the account menu.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import SaasHeader from './SaasHeader'
 import { Auth0TestProvider } from '../../test/auth0Stub'
-import type { ProjectRow } from '../../api/client'
+import { primaryButton } from './chromeClasses'
 
 const WORKSPACE_ID = '00000000-0000-4000-8000-000000000001'
 
@@ -34,22 +34,6 @@ beforeAll(async () => {
   filterBarZ = filterBarZIndex(fs.readFileSync(appRoot + '../tokens/lite.css', 'utf8') as string)
 })
 
-function makeProject(id: string, name: string): ProjectRow {
-  return {
-    id,
-    name,
-    group_name: null,
-    at_risk: false,
-    descoped: false,
-    show_in_timeline: true,
-    tags: [],
-    external_link: null,
-    display_order: 0,
-  }
-}
-
-const PROJECTS = [makeProject('p1', 'Alpha'), makeProject('p2', 'Beta')]
-
 function stubMe(role: 'viewer' | 'editor' | 'admin', overrides: Record<string, unknown> = {}) {
   const me = { sub: 's', email: 'db@example.com', name: 'Db Name', preferences: { theme: 'light' }, role, orgId: 'o', orgs: [], ...overrides }
   vi.stubGlobal(
@@ -68,7 +52,7 @@ function renderHeader(props: Partial<React.ComponentProps<typeof SaasHeader>> = 
           workspacesLoading={false}
           workspaceId={WORKSPACE_ID}
           onWorkspaceChange={() => {}}
-          projects={PROJECTS}
+          onAddDeliverable={() => {}}
           {...props}
         />
       </QueryClientProvider>
@@ -107,58 +91,50 @@ describe('SaasHeader', () => {
     expect(header.contains(screen.getByRole('menu'))).toBe(true)
   })
 
-  it('shows Add project and Manage projects to an editor', async () => {
+  it('shows Add deliverable and no badge to an editor, and reports the click', async () => {
     stubMe('editor')
-    renderHeader()
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Add project' })).toBeInTheDocument())
-    expect(screen.getByRole('button', { name: 'Manage projects' })).toBeInTheDocument()
-  })
-
-  it('hides Add project and the Edit and Delete row actions from a viewer', async () => {
-    stubMe('viewer')
-    renderHeader()
-    fireEvent.click(screen.getByRole('button', { name: 'Manage projects' }))
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Projects (2)' })).toBeInTheDocument())
-    expect(screen.queryByRole('button', { name: 'Add project' })).toBeNull()
-    expect(screen.queryByRole('button', { name: /^Edit / })).toBeNull()
-    expect(screen.queryByRole('button', { name: /^Delete / })).toBeNull()
-  })
-
-  it('opens the project form from Add project', async () => {
-    stubMe('editor')
-    renderHeader()
-    const add = await screen.findByRole('button', { name: 'Add project' })
-    expect(screen.queryByRole('heading', { name: /^add project$/i })).toBeNull()
+    const onAddDeliverable = vi.fn()
+    const { container } = renderHeader({ onAddDeliverable })
+    const add = await screen.findByRole('button', { name: 'Add deliverable' })
+    expect(add).toBeEnabled()
+    expect(screen.queryByText('View only')).toBeNull()
     fireEvent.click(add)
-    expect(await screen.findByRole('heading', { name: /^add project$/i })).toBeInTheDocument()
-    expect(screen.getByLabelText(/Name/)).toBeInTheDocument()
+    expect(onAddDeliverable).toHaveBeenCalledTimes(1)
+    expect(container.textContent).not.toMatch(/project/i)
   })
 
-  it('titles the projects dialog with the project count and labels the row actions for an editor', async () => {
+  it('shows an admin the same action as an editor', async () => {
+    stubMe('admin')
+    renderHeader()
+    expect(await screen.findByRole('button', { name: 'Add deliverable' })).toBeInTheDocument()
+  })
+
+  it('disables Add deliverable until a workspace is selected', async () => {
+    stubMe('editor')
+    renderHeader({ workspaces: [], workspaceId: null })
+    expect(await screen.findByRole('button', { name: 'Add deliverable' })).toBeDisabled()
+  })
+
+  it('shows a viewer the View only badge with its title and no header actions', async () => {
+    stubMe('viewer')
+    const { container } = renderHeader()
+    const badge = screen.getByText('View only')
+    expect(badge).toHaveAttribute('title', 'You can view this roadmap but not change it.')
+    expect(badge.closest('button')).toBeNull()
+    expect(badge.tagName).not.toBe('BUTTON')
+    expect(screen.queryByRole('button', { name: 'Add deliverable' })).toBeNull()
+    // The only button a viewer has in the header is the account menu.
+    expect(within(container.querySelector('header') as HTMLElement).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Account menu',
+    ])
+    expect(container.textContent).not.toMatch(/project/i)
+  })
+
+  it('imports its button classes from chromeClasses instead of retyping them', async () => {
     stubMe('editor')
     renderHeader()
-    await screen.findByRole('button', { name: 'Add project' })
-    fireEvent.click(screen.getByRole('button', { name: 'Manage projects' }))
-    expect(await screen.findByRole('heading', { name: 'Projects (2)' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Edit Alpha' })).toHaveTextContent('Edit')
-    expect(screen.getByRole('button', { name: 'Delete Beta' })).toHaveTextContent('Delete')
-    expect(screen.getByRole('button', { name: 'Close projects dialog' })).toBeInTheDocument()
-  })
-
-  it('titles the dialog Projects (0) with no projects', () => {
-    stubMe('editor')
-    renderHeader({ projects: [] })
-    fireEvent.click(screen.getByRole('button', { name: 'Manage projects' }))
-    expect(screen.getByRole('heading', { name: 'Projects (0)' })).toBeInTheDocument()
-  })
-
-  it('opens the edit form for a row from the projects dialog', async () => {
-    stubMe('editor')
-    renderHeader()
-    await screen.findByRole('button', { name: 'Add project' })
-    fireEvent.click(screen.getByRole('button', { name: 'Manage projects' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit Alpha' }))
-    expect(await screen.findByRole('heading', { name: /^edit project$/i })).toBeInTheDocument()
+    const add = await screen.findByRole('button', { name: 'Add deliverable' })
+    expect(add.className).toBe(primaryButton)
   })
 
   it('disables the workspace select and reads "No workspaces" with zero workspaces', () => {

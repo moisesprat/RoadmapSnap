@@ -19,8 +19,9 @@ import { useTheme } from '../hooks/useTheme'
 import { useWorkspaceProjects, useWorkspaces } from '../hooks/useWorkspace'
 
 const PNG_EXPORT_FAILED = 'PNG export failed. Try again.'
-const NO_PROJECTS_EDITOR = 'This workspace has no projects yet. Use Add project to create the first one.'
-const NO_PROJECTS_VIEWER = 'This workspace has no projects yet.'
+const NO_DELIVERABLES_EDITOR =
+  'This workspace has no deliverables yet. Use Add deliverable to create the first one, or Import Lite config to start from an existing roadmap.'
+const NO_DELIVERABLES_VIEWER = 'This workspace has no deliverables yet.'
 
 // The SaaS page: workspaces and projects load through TanStack Query, core apiToRoadmap turns the raw ISO payload into
 // the Lite config (D-15), and LiteRoadmapView renders Lite's page for it (D-02). Loading, error and empty states and
@@ -47,6 +48,8 @@ export default function DashboardPage() {
   const [exportFailed, setExportFailed] = useState(false)
   // The deliverable open in the side panel (D-01), by id so a refetch cannot swap it for another one.
   const [editingId, setEditingId] = useState<string | null>(null)
+  // The header's Add deliverable opens the same panel in add mode.
+  const [adding, setAdding] = useState(false)
 
   const today = formatDDMMYYYY(new Date())
   const config = useMemo(() => (projectsData ? apiToRoadmap(projectsData, { today }) : null), [projectsData, today])
@@ -55,6 +58,7 @@ export default function DashboardPage() {
     setSelectedWorkspaceId(id)
     setExportFailed(false)
     setEditingId(null)
+    setAdding(false)
   }
 
   const header = (
@@ -63,7 +67,7 @@ export default function DashboardPage() {
       workspacesLoading={workspacesLoading}
       workspaceId={workspaceId}
       onWorkspaceChange={selectWorkspace}
-      projects={projectsData?.projects ?? []}
+      onAddDeliverable={() => setAdding(true)}
     />
   )
 
@@ -126,7 +130,7 @@ export default function DashboardPage() {
 
   const notices: Notice[] = []
   if (projectsData.projects.length === 0) {
-    notices.push({ id: 'no-projects', text: can('editor') ? NO_PROJECTS_EDITOR : NO_PROJECTS_VIEWER })
+    notices.push({ id: 'no-deliverables', text: can('editor') ? NO_DELIVERABLES_EDITOR : NO_DELIVERABLES_VIEWER })
   }
   if (exportFailed) notices.push({ id: 'png', text: PNG_EXPORT_FAILED, onDismiss: () => setExportFailed(false) })
   if (themeNotice) notices.push({ id: 'theme', text: themeNotice, onDismiss: dismissNotice })
@@ -159,12 +163,15 @@ export default function DashboardPage() {
       />
       {editing && workspaceId && (
         <DeliverablePanel
-          open={editingProject !== undefined}
-          mode="edit"
-          project={editingProject}
+          open={adding || editingProject !== undefined}
+          mode={adding ? 'add' : 'edit'}
+          project={adding ? undefined : editingProject}
           payload={projectsData}
           workspaceId={workspaceId}
-          onClose={() => setEditingId(null)}
+          onClose={() => {
+            setEditingId(null)
+            setAdding(false)
+          }}
         />
       )}
     </>
