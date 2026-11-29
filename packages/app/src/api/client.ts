@@ -194,13 +194,17 @@ export class ApiClient {
     })
     if (!res.ok) {
       let message = res.statusText
+      let code: string | undefined
+      let details: unknown
       try {
-        const data = await res.json() as { message?: string; error?: string }
+        const data = await res.json() as { message?: string; error?: string; code?: string; errors?: unknown }
         message = data.message ?? data.error ?? message
+        if (typeof data.code === 'string') code = data.code
+        details = data.errors
       } catch {
-        // ignore
+        // A body that is not JSON keeps the status text.
       }
-      throw new ApiError(res.status, message)
+      throw new ApiError(res.status, message, code, details)
     }
     // DELETE answers 204 with no body; Response.json() rejects on an empty body, so a success would read as a failure.
     if (res.status === 204 || res.headers?.get('content-length') === '0') {
