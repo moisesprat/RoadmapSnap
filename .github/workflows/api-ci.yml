@@ -2,9 +2,9 @@ name: API CI
 
 on:
   push:
-    paths: ['packages/api/**', 'package.json', 'package-lock.json', '.github/workflows/api-ci.yml']
+    paths: ['packages/api/**', 'packages/core/**', 'schema/**', 'package.json', 'package-lock.json', '.github/workflows/api-ci.yml']
   pull_request:
-    paths: ['packages/api/**', 'package.json', 'package-lock.json', '.github/workflows/api-ci.yml']
+    paths: ['packages/api/**', 'packages/core/**', 'schema/**', 'package.json', 'package-lock.json', '.github/workflows/api-ci.yml']
   workflow_dispatch:
 
 jobs:
