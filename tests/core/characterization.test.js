@@ -247,10 +247,10 @@ test('buildDeliverableViewModel for a dependency-heavy row matches the recorded 
     link: null,
     tags: ['core', 'messaging'],
     milestoneMarkers: [
-      { position: 44.505494505494504, slotClass: 'start', short: 'GO', date: '01/09/2025', hideLabel: false },
-      { position: 61.172161172161175, slotClass: 'm0', short: 'M1', date: '01/12/2025', hideLabel: false },
-      { position: 77.65567765567766, slotClass: 'm1', short: 'M2', date: '01/03/2026', hideLabel: false },
-      { position: 99.81684981684981, slotClass: 'm2', short: 'M3', date: '30/06/2026', hideLabel: false },
+      { position: 44.505494505494504, slotClass: 'start', short: 'GO', date: '01/09/2025', key: 'START', title: 'Start', hideLabel: false },
+      { position: 61.172161172161175, slotClass: 'm0', short: 'M1', date: '01/12/2025', key: 'M1', title: 'Design Complete', hideLabel: false },
+      { position: 77.65567765567766, slotClass: 'm1', short: 'M2', date: '01/03/2026', key: 'M2', title: 'Feature Complete', hideLabel: false },
+      { position: 99.81684981684981, slotClass: 'm2', short: 'M3', date: '30/06/2026', key: 'M3', title: 'Release', hideLabel: false },
     ],
     ganttSegments: [
       { left: 44.505494505494504, width: 16.66666666666667, segmentClass: 'segment-start', isFuture: false },

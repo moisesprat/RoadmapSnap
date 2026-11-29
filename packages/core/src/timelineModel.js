@@ -26,7 +26,7 @@ import { safeHttpUrl } from './markup.js';
  *   dependencyClass: string,
  *   status: { short: string, title: string },
  *   segments: { left: number, width: number, segmentClass: string, isFuture: boolean }[],
- *   markers: { position: number, slotClass: string, short: string, date: string, dateText: string, hideLabel: boolean }[],
+ *   markers: { position: number, slotClass: string, short: string, date: string, key: string, title: string, dateText: string, hideLabel: boolean }[],
  *   ganttTooltip: string,
  *   dependency: { type: 'inbound' | 'outbound' | 'both', active: boolean, tooltip: string } | null,
  *   link: string | null,
