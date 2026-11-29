@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
 import DeliverablePanel from './DeliverablePanel'
 import { Auth0TestProvider } from '../../test/auth0Stub'
-import type { ApiProject } from '../../api/client'
+import type { ApiProject, ApiWorkspaceWithProjects } from '../../api/client'
 
 const WORKSPACE_ID = '00000000-0000-4000-8000-000000000001'
 const PROJECT_ID = '00000000-0000-4000-8000-000000000101'
@@ -23,8 +23,28 @@ const project: ApiProject = {
   tags: [],
   external_link: null,
   display_order: 0,
-  milestones: {},
+  milestones: { A1: '2026-03-10' },
   dependencies: [],
+}
+
+// Three milestones around a state, so rows list the milestones only and in workflow order.
+const payload: ApiWorkspaceWithProjects = {
+  workspace: {
+    id: WORKSPACE_ID,
+    name: 'Acme',
+    slug: 'acme',
+    workflow_definition: [
+      { type: 'state', key: 'S1', short: 'Build', title: 'Build' },
+      { type: 'milestone', key: 'A1', short: 'A1', title: 'Dev Complete' },
+      { type: 'milestone', key: 'A2', short: 'A2', title: 'UAT Complete' },
+      { type: 'milestone', key: 'A3', short: 'A3', title: 'Go Live' },
+    ],
+    entity_labels: {},
+    dashboard_text: {},
+    settings: {},
+  },
+  groups: [],
+  projects: [project],
 }
 
 const RESULT = { changeSetId: 'c1', created: {}, versions: {}, inverse: [], warnings: [] }
@@ -41,25 +61,27 @@ function stubFetch(status = 200, body: unknown = RESULT) {
 }
 
 // The page owns `open`; this mirrors it so a successful save closes the dialog as it does in the app.
-function Harness({ mode }: { mode: 'edit' | 'add' }) {
+function Harness({ mode, focusKey }: { mode: 'edit' | 'add'; focusKey?: string }) {
   const [open, setOpen] = useState(true)
   return (
     <DeliverablePanel
       open={open}
       mode={mode}
       project={mode === 'edit' ? project : undefined}
+      payload={payload}
+      focusKey={focusKey}
       workspaceId={WORKSPACE_ID}
       onClose={() => setOpen(false)}
     />
   )
 }
 
-function renderPanel(mode: 'edit' | 'add') {
+function renderPanel(mode: 'edit' | 'add', focusKey?: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <Auth0TestProvider>
       <QueryClientProvider client={client}>
-        <Harness mode={mode} />
+        <Harness mode={mode} focusKey={focusKey} />
       </QueryClientProvider>
     </Auth0TestProvider>,
   )
@@ -151,5 +173,97 @@ describe('DeliverablePanel add mode', () => {
       expected: {},
     })
     await waitFor(() => expect(container.querySelector('dialog')?.hasAttribute('open')).toBe(false))
+  })
+})
+
+describe('DeliverablePanel milestones (EDIT-03, D-07)', () => {
+  const dateInput = (label: string) => screen.getByLabelText(label) as HTMLInputElement
+  const bodyOf = (fetchMock: ReturnType<typeof stubFetch>) => JSON.parse(String(postsTo(fetchMock)[0][1]?.body))
+
+  it('lists one row per workflow milestone in order, labelled with title and key, with the hint', () => {
+    stubFetch()
+    renderPanel('edit')
+    expect(screen.getByRole('heading', { name: 'Milestones' })).toBeInTheDocument()
+    expect(screen.getByText('Leave a date empty if none is planned.')).toBeInTheDocument()
+    const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="date"]'))
+    expect(inputs.map((el) => el.value)).toEqual(['2026-03-10', '', ''])
+    expect(inputs.every((el) => el.min === '2000-01-01' && el.max === '2100-12-31')).toBe(true)
+    expect(dateInput('Dev Complete (A1)')).toBe(inputs[0])
+    expect(dateInput('UAT Complete (A2)')).toBe(inputs[1])
+    expect(dateInput('Go Live (A3)')).toBe(inputs[2])
+  })
+
+  it('shows Clear date only on a row that has a date', () => {
+    stubFetch()
+    renderPanel('edit')
+    expect(screen.getByRole('button', { name: 'Clear Dev Complete date' })).toHaveTextContent('Clear date')
+    expect(screen.queryByRole('button', { name: 'Clear UAT Complete date' })).toBeNull()
+  })
+
+  it('warns, without blocking Save, when a date is earlier than the previous milestone, and posts only milestone.set', async () => {
+    const fetchMock = stubFetch()
+    renderPanel('edit')
+    fireEvent.change(dateInput('UAT Complete (A2)'), { target: { value: '2026-02-01' } })
+
+    expect(screen.getByRole('status')).toHaveTextContent('Earlier than Dev Complete (A1). This is allowed.')
+    const save = screen.getByRole('button', { name: 'Save changes' })
+    expect(save).toBeEnabled()
+    fireEvent.click(save)
+
+    await waitFor(() => expect(postsTo(fetchMock)).toHaveLength(1))
+    expect(bodyOf(fetchMock)).toEqual({
+      ops: [{ op: 'milestone.set', task: PROJECT_ID, key: 'A2', date: '2026-02-01' }],
+      expected: { [PROJECT_ID]: 7 },
+    })
+  })
+
+  it('compares only against the previous milestone that has a date', () => {
+    stubFetch()
+    renderPanel('edit')
+    // A2 is empty, so Go Live is compared with Dev Complete.
+    fireEvent.change(dateInput('Go Live (A3)'), { target: { value: '2026-01-01' } })
+    expect(screen.getByRole('status')).toHaveTextContent('Earlier than Dev Complete (A1). This is allowed.')
+    // A later date is in order and warns about nothing.
+    fireEvent.change(dateInput('Go Live (A3)'), { target: { value: '2026-09-01' } })
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('blocks Save on a year outside 2000..2100 and points the button at the error text', () => {
+    stubFetch()
+    renderPanel('edit')
+    fireEvent.change(dateInput('Go Live (A3)'), { target: { value: '2205-01-01' } })
+    const message = screen.getByText('Enter a date between 2000 and 2100.')
+    expect(dateInput('Go Live (A3)')).toHaveAttribute('aria-invalid', 'true')
+    expect(dateInput('Go Live (A3)').getAttribute('aria-describedby')).toBe(message.id)
+    const save = screen.getByRole('button', { name: 'Save changes' })
+    expect(save).toBeDisabled()
+    expect(save.getAttribute('aria-describedby')).toBe(message.id)
+  })
+
+  it('Clear date posts the milestone with a null date and the loaded version', async () => {
+    const fetchMock = stubFetch()
+    renderPanel('edit')
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Dev Complete date' }))
+    expect(dateInput('Dev Complete (A1)').value).toBe('')
+    expect(screen.queryByRole('button', { name: 'Clear Dev Complete date' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() => expect(postsTo(fetchMock)).toHaveLength(1))
+    expect(bodyOf(fetchMock)).toEqual({
+      ops: [{ op: 'milestone.set', task: PROJECT_ID, key: 'A1', date: null }],
+      expected: { [PROJECT_ID]: 7 },
+    })
+  })
+
+  it('focuses the milestone date input named by focusKey instead of Name', () => {
+    stubFetch()
+    renderPanel('edit', 'A2')
+    expect(document.activeElement).toBe(dateInput('UAT Complete (A2)'))
+  })
+
+  it('focuses Name when opened without a focusKey', () => {
+    stubFetch()
+    renderPanel('edit')
+    expect(document.activeElement).toBe(screen.getByLabelText('Name'))
   })
 })

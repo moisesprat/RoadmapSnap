@@ -1,9 +1,13 @@
 // The deliverable side panel (D-01, D-03): a right-anchored native <dialog> that edits one deliverable, or adds one
 // from the header. It holds a draft; Save sends exactly one change set carrying the deliverable's loaded version
-// (D-10), Discard changes sends nothing. Tenant strings (the name) only ever render as React values. The remaining
-// fields, the dirty-close bar and the conflict banners arrive with 03-12; this shell proves the write path.
-import { useEffect, useId, useRef, useState } from 'react'
-import type { FormEvent, MouseEvent } from 'react'
+// (D-10), Discard changes sends nothing. Every validation message comes from the core applyOps dry run, the same code
+// the API runs. Tenant strings (names) only ever render as React values.
+//
+// The dialog element stays mounted so it can animate; its content (PanelForm) mounts per open, so each open starts from
+// the values loaded at that moment and a background refetch can never change the version a Save sends.
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { FormEvent, MouseEvent, MutableRefObject } from 'react'
+import { getMilestones, payloadToModel } from '@roadmapsnap/core'
 import type { ApiProject, ApiWorkspaceWithProjects } from '../../api/client'
 import { useChangeSet } from '../../hooks/useChangeSet'
 import {
@@ -12,145 +16,320 @@ import {
   fieldLabel,
   primaryButton,
   secondaryButton,
+  textButton,
 } from '../layout/chromeClasses'
+import {
+  buildChangeSet,
+  dryRun,
+  effectivePayload,
+  groupErrors,
+  loadDraft,
+  orderWarnings,
+} from './deliverableDraft'
+import type { Draft, Snapshot } from './deliverableDraft'
 
 export interface DeliverablePanelProps {
   open: boolean
   mode: 'edit' | 'add'
   /** The deliverable being edited (edit mode). */
   project?: ApiProject
-  /** The loaded workspace payload; the groups, milestones and dependency sections read it from 03-12 on. */
+  /** The loaded workspace payload: groups, workflow milestones and the other deliverables' names. */
   payload?: ApiWorkspaceWithProjects
   workspaceId: string
+  /** A milestone key to focus instead of Name (opened from a marker press). */
+  focusKey?: string
   onClose: () => void
 }
 
-export default function DeliverablePanel({ open, mode, project, workspaceId, onClose }: DeliverablePanelProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null)
-  const nameRef = useRef<HTMLInputElement>(null)
-  const titleId = useId()
-  const nameId = useId()
-  const isEdit = mode === 'edit'
-  const [name, setName] = useState('')
-  const changeSet = useChangeSet(workspaceId)
-  const { reset } = changeSet
-  const isPending = changeSet.isPending
-  const nameEmpty = name.trim() === ''
+interface PanelFormProps {
+  mode: 'edit' | 'add'
+  project: ApiProject | undefined
+  payload: ApiWorkspaceWithProjects | undefined
+  workspaceId: string
+  focusKey: string | undefined
+  titleId: string
+  onClose: () => void
+  closeRequestRef: MutableRefObject<(() => void) | null>
+  focusRef: MutableRefObject<(() => void) | null>
+}
 
-  // Open and close the native dialog from the prop; focus the Name field once it is showing.
+export default function DeliverablePanel({
+  open,
+  mode,
+  project,
+  payload,
+  workspaceId,
+  focusKey,
+  onClose,
+}: DeliverablePanelProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const closeRequestRef = useRef<(() => void) | null>(null)
+  const focusRef = useRef<(() => void) | null>(null)
+  const titleId = useId()
+
+  // Open and close the native dialog from the prop. The form mounts in the same commit, so its focus callback is
+  // registered by the time this runs; focus moves only once the dialog is showing.
   useEffect(() => {
     const el = dialogRef.current
     if (!el) return
     if (open) {
       if (!el.open) el.showModal()
-      nameRef.current?.focus()
+      focusRef.current?.()
     } else if (el.open) {
       el.close()
     }
   }, [open])
 
-  // A new open starts from the loaded values (edit) or empty (add), with no earlier failure showing. Keyed on the id,
-  // not the object: a background refetch hands over a new object and must not wipe the draft being typed.
-  const projectId = project?.id
-  const loadedName = project?.name ?? ''
-  useEffect(() => {
-    if (!open) return
-    setName(isEdit ? loadedName : '')
-    reset()
-    // loadedName is read when the panel opens or switches deliverable, not on every refetch of the same one.
-  }, [open, isEdit, projectId, reset])
+  function requestClose() {
+    if (closeRequestRef.current) closeRequestRef.current()
+    else onClose()
+  }
 
   function handleBackdropClick(event: MouseEvent<HTMLDialogElement>) {
-    if (event.target === dialogRef.current && !isPending) onClose()
+    if (event.target === dialogRef.current) requestClose()
   }
-
-  function handleSubmit(event: FormEvent) {
-    event.preventDefault()
-    if (nameEmpty || isPending) return
-    const trimmed = name.trim()
-    if (isEdit) {
-      if (!project) return
-      // Nothing changed: there is nothing to save, so no change set (and no undo entry) is created.
-      if (trimmed === project.name) {
-        onClose()
-        return
-      }
-      changeSet.mutate(
-        {
-          ops: [{ op: 'task.update', id: project.id, patch: { name: trimmed } }],
-          expected: { [project.id]: project.version },
-        },
-        { onSuccess: onClose },
-      )
-      return
-    }
-    changeSet.mutate(
-      { ops: [{ op: 'task.create', ref: 'new', name: trimmed, group: null }], expected: {} },
-      { onSuccess: onClose },
-    )
-  }
-
-  const title = isEdit ? 'Edit deliverable' : 'Add deliverable'
-  const submitLabel = isPending ? (isEdit ? 'Saving…' : 'Adding…') : isEdit ? 'Save changes' : 'Add deliverable'
-  const failure = changeSet.error instanceof Error ? changeSet.error.message : ''
 
   return (
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
       onClick={handleBackdropClick}
+      // Escape: the panel decides (a dirty draft asks first), so the platform's own close is always cancelled.
+      onCancel={(event) => {
+        event.preventDefault()
+        requestClose()
+      }}
       onClose={onClose}
       className={`deliverable-panel m-0 ml-auto h-dvh max-h-none w-full max-w-[480px] rounded-none border-l ${dialogShell}`}
     >
-      <form onSubmit={handleSubmit} noValidate className="flex h-full flex-col">
-        <div className="flex items-center justify-between border-b border-border px-6 py-4">
-          <h2 id={titleId} className="text-18 font-600 leading-tight text-text-dark">
-            {title}
-          </h2>
-          <button
-            type="button"
-            aria-label="Close deliverable panel"
-            disabled={isPending}
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-sm text-text-light hover:text-text-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
-              <path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12 19 6.4 17.6 5 12 10.6z" />
-            </svg>
-          </button>
-        </div>
-        {failure && (
-          <p role="alert" className="border-b border-border px-6 py-2 text-12 font-400 text-danger">
-            {failure}
-          </p>
-        )}
-        <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-6">
-          <section aria-label="Details" className="flex flex-col gap-4">
-            <div className="flex flex-col gap-1">
-              <label htmlFor={nameId} className={fieldLabel}>
-                Name
-              </label>
-              <input
-                ref={nameRef}
-                id={nameId}
-                type="text"
-                value={name}
-                placeholder="e.g. Customer Portal v2"
-                onChange={(event) => setName(event.target.value)}
-                className={fieldInput}
-              />
-            </div>
-          </section>
-        </div>
-        <div className="flex items-center justify-end gap-2 border-t border-border px-6 py-4">
-          <button type="button" disabled={isPending} onClick={onClose} className={secondaryButton}>
-            Discard changes
-          </button>
-          <button type="submit" disabled={isPending || nameEmpty} className={primaryButton}>
-            {submitLabel}
-          </button>
-        </div>
-      </form>
+      {open && (
+        <PanelForm
+          key={`${mode}:${project?.id ?? ''}`}
+          mode={mode}
+          project={project}
+          payload={payload}
+          workspaceId={workspaceId}
+          focusKey={focusKey}
+          titleId={titleId}
+          onClose={onClose}
+          closeRequestRef={closeRequestRef}
+          focusRef={focusRef}
+        />
+      )}
     </dialog>
+  )
+}
+
+function PanelForm({
+  mode,
+  project,
+  payload,
+  workspaceId,
+  focusKey,
+  titleId,
+  onClose,
+  closeRequestRef,
+  focusRef,
+}: PanelFormProps) {
+  const isEdit = mode === 'edit'
+  const ids = useId()
+  const nameRef = useRef<HTMLInputElement>(null)
+  const dateRefs = useRef<Record<string, HTMLInputElement | null>>({})
+  const changeSet = useChangeSet(workspaceId)
+  const isPending = changeSet.isPending
+
+  // What the panel was opened on. It changes only when the panel is opened again, so the version a Save sends is the
+  // one that was loaded (D-10) however many background refetches happen in between.
+  const [snapshot] = useState<Snapshot>({ project, payload })
+  const model = useMemo(() => payloadToModel(effectivePayload(snapshot)), [snapshot])
+  const milestones = useMemo(() => getMilestones(model.workspace.workflow), [model])
+  const [draft, setDraft] = useState<Draft>(() => loadDraft(snapshot))
+
+  const built = useMemo(() => buildChangeSet(mode, draft, snapshot), [mode, draft, snapshot])
+  const errors = useMemo(() => dryRun(snapshot, built), [snapshot, built])
+  const fieldErrors = useMemo(() => groupErrors(errors), [errors])
+  const warnings = useMemo(() => orderWarnings(snapshot, draft), [snapshot, draft])
+  const hasErrors = errors.length > 0
+
+  // Focus Name, or the milestone's date input when opened from a marker press. Registered for the dialog's open effect
+  // and run on mount too, for a panel that switches deliverable while already showing.
+  useEffect(() => {
+    const focusFirst = () => {
+      const target = focusKey ? dateRefs.current[focusKey] : null
+      ;(target ?? nameRef.current)?.focus()
+    }
+    focusRef.current = focusFirst
+    focusFirst()
+    return () => {
+      focusRef.current = null
+    }
+  }, [focusKey, focusRef])
+
+  function requestClose() {
+    if (isPending) return
+    onClose()
+  }
+  useEffect(() => {
+    closeRequestRef.current = requestClose
+    return () => {
+      closeRequestRef.current = null
+    }
+  })
+
+  function setDate(key: string, value: string) {
+    setDraft((current) => ({ ...current, dates: { ...current.dates, [key]: value } }))
+  }
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault()
+    if (hasErrors || isPending) return
+    // Nothing changed: there is nothing to save, so no change set (and no undo entry) is created.
+    if (built.ops.length === 0) {
+      onClose()
+      return
+    }
+    changeSet.mutate({ ops: built.ops, expected: built.expected }, { onSuccess: onClose })
+  }
+
+  const title = isEdit ? 'Edit deliverable' : 'Add deliverable'
+  const submitLabel = isPending ? (isEdit ? 'Saving…' : 'Adding…') : isEdit ? 'Save changes' : 'Add deliverable'
+  const failure = changeSet.error instanceof Error ? changeSet.error.message : ''
+  const dateErrorId = (key: string) => `${ids}-date-${key}-error`
+  const firstDateError = milestones.find((m) => fieldErrors.dates[m.key])
+  const submitDescribedBy = firstDateError ? dateErrorId(firstDateError.key) : undefined
+
+  return (
+    <form onSubmit={handleSubmit} noValidate className="flex h-full min-w-0 flex-col">
+      <div className="flex items-center justify-between border-b border-border px-6 py-4">
+        <h2 id={titleId} className="text-18 font-600 leading-tight text-text-dark">
+          {title}
+        </h2>
+        <button
+          type="button"
+          aria-label="Close deliverable panel"
+          disabled={isPending}
+          onClick={requestClose}
+          className="flex h-8 w-8 items-center justify-center rounded-sm text-text-light hover:text-text-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+            <path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12 19 6.4 17.6 5 12 10.6z" />
+          </svg>
+        </button>
+      </div>
+      {failure && (
+        <p role="alert" className="border-b border-border px-6 py-2 text-12 font-400 text-danger">
+          {failure}
+        </p>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col gap-6 overflow-y-auto break-words p-6">
+        <section aria-labelledby={`${ids}-details`} className="flex flex-col gap-4">
+          <h3 id={`${ids}-details`} className={fieldLabel}>
+            Details
+          </h3>
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${ids}-name`} className={fieldLabel}>
+              Name
+            </label>
+            <input
+              ref={nameRef}
+              id={`${ids}-name`}
+              type="text"
+              value={draft.name}
+              placeholder="e.g. Customer Portal v2"
+              onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))}
+              className={fieldInput}
+            />
+          </div>
+        </section>
+        <section aria-labelledby={`${ids}-milestones`} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2">
+            <h3 id={`${ids}-milestones`} className={fieldLabel}>
+              Milestones
+            </h3>
+            <p className="text-12 font-400 text-text-light">Leave a date empty if none is planned.</p>
+          </div>
+          {milestones.map((milestone) => {
+            const key = milestone.key
+            const value = draft.dates[key] ?? ''
+            const error = fieldErrors.dates[key]
+            const previousKey = warnings[key]
+            const previous = previousKey ? milestones.find((m) => m.key === previousKey) : undefined
+            return (
+              <div key={key} className="flex flex-col gap-1">
+                <label htmlFor={`${ids}-date-${key}`} className={fieldLabel}>
+                  {`${milestone.title} (${key})`}
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={(el) => {
+                      dateRefs.current[key] = el
+                    }}
+                    id={`${ids}-date-${key}`}
+                    type="date"
+                    min="2000-01-01"
+                    max="2100-12-31"
+                    value={value}
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? dateErrorId(key) : undefined}
+                    onChange={(event) => setDate(key, event.target.value)}
+                    className={fieldInput}
+                  />
+                  {value !== '' && (
+                    <button
+                      type="button"
+                      aria-label={`Clear ${milestone.title} date`}
+                      onClick={() => setDate(key, '')}
+                      className={textButton}
+                    >
+                      Clear date
+                    </button>
+                  )}
+                </div>
+                {error && (
+                  <p id={dateErrorId(key)} className="text-12 font-400 text-danger">
+                    {error.message}
+                  </p>
+                )}
+                {previous && !error && (
+                  <p
+                    role="status"
+                    className="flex items-center gap-2 rounded-sm bg-bg-secondary px-2 py-1 text-12 font-400 text-text-dark"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      width="16"
+                      height="16"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                      className="shrink-0"
+                    >
+                      <path d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+                    </svg>
+                    {`Earlier than ${previous.title} (${previous.key}). This is allowed.`}
+                  </p>
+                )}
+              </div>
+            )
+          })}
+        </section>
+      </div>
+      <div className="flex items-center justify-end gap-2 border-t border-border px-6 py-4">
+        <button type="button" disabled={isPending} onClick={onClose} className={secondaryButton}>
+          Discard changes
+        </button>
+        <button
+          type="submit"
+          disabled={isPending || hasErrors}
+          aria-describedby={hasErrors ? submitDescribedBy : undefined}
+          className={primaryButton}
+        >
+          {submitLabel}
+        </button>
+      </div>
+    </form>
   )
 }
