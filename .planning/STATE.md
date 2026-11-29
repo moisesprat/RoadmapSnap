@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 03
 current_phase_name: Change Engine, Manual Editing & Lite Import
 status: executing
-stopped_at: Phase 3 UI-SPEC approved
-last_updated: "2026-11-28T23:44:15.403Z"
-last_activity: 2026-11-27
-last_activity_desc: Phase 02 complete, transitioned to Phase 3
-state_head: f34785d4971a97eea082d19a03729eb7878d1800
+stopped_at: Completed 03-01-PLAN.md
+last_updated: "2026-11-29T15:13:30.988Z"
+last_activity: 2026-11-29
+last_activity_desc: Phase 03 execution started
+state_head: ba024fe35cec07e3c26e16eccdfd8ea8730e4cc2
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 47
-  completed_plans: 28
+  completed_plans: 29
   percent: 29
 ---
 
@@ -23,14 +23,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-27)
 
 **Core value:** A team's roadmap in SaaS looks and behaves exactly like it does in Lite: same timeline, dashboard, dependencies, filters and themes. It is shared, stored and editable.
-**Current focus:** Phase 3 — Change Engine, Manual Editing & Lite Import
+**Current focus:** Phase 03 — Change Engine, Manual Editing & Lite Import
 
 ## Current Position
 
-Phase: 03 (Change Engine, Manual Editing & Lite Import) — READY TO EXECUTE
-Plan: Not started
+Phase: 03 (Change Engine, Manual Editing & Lite Import) — EXECUTING
+Plan: 2 of 19
 Status: Ready to execute
-Last activity: 2026-11-27 - Completed quick task 261127-uz3: Fix account menu hidden under Lite filter bar
+Last activity: 2026-11-29 — Phase 03 execution started
 
 Progress: [███░░░░░░░] 29%
 
@@ -85,6 +85,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 02 P15 | 6min | 3 tasks | 20 files |
 | Phase 02 P18 | 1 min | 3 tasks | 17 files |
 | Phase 02 P16 | 30 min | 3 tasks | 15 files |
+| Phase 03 P01 | 9 min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -152,6 +153,9 @@ Recent decisions affecting current work:
 - [Phase 02]: close-out: `parity` is required on main through a dedicated ruleset (`require-parity-on-main`, id 28258544, no bypass actors); the pre-existing `default` ruleset targets no branches and was left unchanged
 - [Phase 02]: close-out: review criticals fixed before completion: prototype-free group maps in core (CR-01), ApiClient returns undefined on 204/empty bodies (CR-02), zoom months anchored on day 1 so the 29th-31st no longer skip a month in Lite and SaaS (CR-03)
 - [Phase 02]: close-out: useTheme merges only `preferences` into the cached ['me'] user, because PATCH /auth/me answers without role/orgs (fix 2ab2842)
+- [Phase 03]: 03-01: validateOps returns an array of errors (empty means valid); ids are lowercase UUIDs only; the expected-version check runs before the reducer so stale clients get only CONFLICT or MISSING_VERSION
+- [Phase 03]: 03-01: touched excludes created and deleted entities so UPDATE version + 1 rowCount equals touched.length; a failed applyOps returns the untouched model, empty resolved and null inverse
+- [Phase 03]: 03-01: undo of a deliverable deleted in the same set restores it from its starting state and re-points dependency.add undo ops at restore refs
 
 ### Pending Todos
 
@@ -187,6 +191,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-28T13:39:27.764Z
-Stopped at: Phase 3 UI-SPEC approved
-Resume file: .planning/phases/03-change-engine-manual-editing-lite-import/03-UI-SPEC.md
+Last session: 2026-11-29T15:13:30.892Z
+Stopped at: Completed 03-01-PLAN.md
+Resume file: None
