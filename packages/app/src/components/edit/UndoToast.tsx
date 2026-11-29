@@ -2,11 +2,15 @@
 // top layer above the native dialogs and never inside .lite-area. Surfaces reach it through useUndoToast(); a new toast
 // replaces the previous one, so only the last change can be undone. The toast never takes focus.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { FocusEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { UndoToastContext, hasInverse, useToastUndo } from '../../hooks/useUndoToast'
 import type { ErrorToastInput, ErrorToastState, ToastState, UndoToastApi, UndoToastInput, UndoToastState } from '../../hooks/useUndoToast'
 import { secondaryButton } from '../layout/chromeClasses'
+
+/** How long a confirmation stays, and how long Change undone. stays. */
+const TOAST_MS = 10_000
+const UNDONE_MS = 4_000
 
 const FOCUS_RING = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 
@@ -78,6 +82,22 @@ function ToastHost({ toast, dismiss }: { toast: ToastState | null; dismiss: (id:
     else showHost(hostRef.current)
   }, [toastId])
 
+  // A native dialog opened after the toast sits above it in the top layer. Showing the host again moves it back on top,
+  // so the toast (and its Undo) stays visible over the panel, the groups dialog and the confirm dialog.
+  useEffect(() => {
+    if (toastId === null) return
+    const observer = new MutationObserver((records) => {
+      const opened = records.some(
+        (record) => record.target instanceof HTMLDialogElement && record.target.hasAttribute('open'),
+      )
+      if (!opened) return
+      hideHost(hostRef.current)
+      showHost(hostRef.current)
+    })
+    observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] })
+    return () => observer.disconnect()
+  }, [toastId])
+
   return (
     <div ref={hostRef} {...POPOVER_ATTRS} className={HOST_CLASS}>
       {toast?.kind === 'undo' && <UndoToastView key={toast.id} toast={toast} dismiss={dismiss} />}
@@ -93,13 +113,16 @@ interface ToastShellProps {
   danger?: boolean
   action?: ReactNode
   onDismiss: () => void
+  /** Pointer and focus tracking that pauses the lifetime timer. */
+  pauseHandlers?: PauseHandlers
 }
 
-function ToastShell({ role, text, danger, action, onDismiss }: ToastShellProps) {
+function ToastShell({ role, text, danger, action, onDismiss, pauseHandlers }: ToastShellProps) {
   return (
     <div
       role={role}
       aria-live={role === 'status' ? 'polite' : undefined}
+      {...pauseHandlers}
       className="saas-toast flex max-w-[420px] items-start gap-4 rounded-lg border border-border bg-bg-white p-4 text-text-dark shadow-xl"
     >
       <div className="flex min-w-0 flex-1 items-start gap-2">
@@ -138,8 +161,64 @@ function ToastShell({ role, text, danger, action, onDismiss }: ToastShellProps) 
   )
 }
 
+interface PauseHandlers {
+  onPointerEnter: () => void
+  onPointerLeave: () => void
+  onFocus: () => void
+  onBlur: (event: FocusEvent<HTMLElement>) => void
+}
+
+/** Whether the pointer is over the toast or focus is inside it. */
+function usePause() {
+  const [hovered, setHovered] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const handlers = useMemo<PauseHandlers>(
+    () => ({
+      onPointerEnter: () => setHovered(true),
+      onPointerLeave: () => setHovered(false),
+      onFocus: () => setFocused(true),
+      // Focus moving between the toast's own buttons is still focus inside.
+      onBlur: (event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false)
+      },
+    }),
+    [],
+  )
+  return { paused: hovered || focused, handlers }
+}
+
+/** Whether keyboard focus is in an element the user types into. */
+function inTextField(element: Element | null): boolean {
+  return element !== null && element.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])') !== null
+}
+
 function UndoToastView({ toast, dismiss }: { toast: UndoToastState; dismiss: (id: number) => void }) {
   const { phase, canUndo, undo } = useToastUndo(toast)
+  const { paused, handlers } = usePause()
+  const { id } = toast
+
+  // 10 seconds from the toast (4 for Change undone.), stopped while the pointer or focus is on it or an undo is in
+  // flight. Leaving starts the full time again because the effect restarts with a new timer.
+  useEffect(() => {
+    if (paused || phase === 'undoing') return
+    const timer = setTimeout(() => dismiss(id), phase === 'undone' ? UNDONE_MS : TOAST_MS)
+    return () => clearTimeout(timer)
+  }, [paused, phase, dismiss, id])
+
+  // Ctrl+Z / Cmd+Z presses Undo unless the user is typing: the keyboard path to a control that sits after the Lite area.
+  useEffect(() => {
+    if (!canUndo) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return
+      if (event.key.toLowerCase() !== 'z') return
+      if (inTextField(document.activeElement)) return
+      event.preventDefault()
+      undo()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [canUndo, undo])
+
   const text = phase === 'undone' ? 'Change undone.' : toast.message
   const action =
     phase === 'undone' || toast.inverse === null ? undefined : (
@@ -147,9 +226,16 @@ function UndoToastView({ toast, dismiss }: { toast: UndoToastState; dismiss: (id
         {phase === 'undoing' ? 'Undoing…' : 'Undo'}
       </button>
     )
-  return <ToastShell role="status" text={text} action={action} onDismiss={() => dismiss(toast.id)} />
+  return <ToastShell role="status" text={text} action={action} onDismiss={() => dismiss(id)} pauseHandlers={handlers} />
 }
 
+/** An error toast has no timer: it stays until it is dismissed. */
 function ErrorToastView({ toast, dismiss }: { toast: ErrorToastState; dismiss: (id: number) => void }) {
-  return <ToastShell role="alert" danger text={toast.message} onDismiss={() => dismiss(toast.id)} />
+  const { onRefresh } = toast
+  const action = onRefresh ? (
+    <button type="button" onClick={onRefresh} className={`${secondaryButton} shrink-0`}>
+      Refresh
+    </button>
+  ) : undefined
+  return <ToastShell role="alert" danger text={toast.message} action={action} onDismiss={() => dismiss(toast.id)} />
 }
