@@ -1,5 +1,7 @@
 // The deliverable side panel (D-01, D-03): a rename saves as one change set with the loaded version, Discard changes
 // sends nothing, and add mode posts task.create. The API is a stubbed fetch, so the request body is what is asserted.
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -27,6 +29,17 @@ const project: ApiProject = {
   dependencies: [],
 }
 
+// Another deliverable (its name is taken) and two groups, so the Group select and the duplicate-name rule have data.
+const GROUP_PLATFORM = '00000000-0000-4000-8000-000000000201'
+const GROUP_MOBILE = '00000000-0000-4000-8000-000000000202'
+const otherProject: ApiProject = {
+  ...project,
+  id: '00000000-0000-4000-8000-000000000102',
+  name: 'Billing',
+  version: 3,
+  milestones: {},
+}
+
 // Three milestones around a state, so rows list the milestones only and in workflow order.
 const payload: ApiWorkspaceWithProjects = {
   workspace: {
@@ -43,8 +56,11 @@ const payload: ApiWorkspaceWithProjects = {
     dashboard_text: {},
     settings: {},
   },
-  groups: [],
-  projects: [project],
+  groups: [
+    { id: GROUP_MOBILE, name: 'Mobile', position: 1, version: 1 },
+    { id: GROUP_PLATFORM, name: 'Platform', position: 0, version: 1 },
+  ],
+  projects: [project, otherProject],
 }
 
 const RESULT = { changeSetId: 'c1', created: {}, versions: {}, inverse: [], warnings: [] }
@@ -61,14 +77,20 @@ function stubFetch(status = 200, body: unknown = RESULT) {
 }
 
 // The page owns `open`; this mirrors it so a successful save closes the dialog as it does in the app.
-function Harness({ mode, focusKey }: { mode: 'edit' | 'add'; focusKey?: string }) {
+interface PanelOptions {
+  focusKey?: string
+  project?: ApiProject
+  payload?: ApiWorkspaceWithProjects
+}
+
+function Harness({ mode, focusKey, ...rest }: { mode: 'edit' | 'add' } & PanelOptions) {
   const [open, setOpen] = useState(true)
   return (
     <DeliverablePanel
       open={open}
       mode={mode}
-      project={mode === 'edit' ? project : undefined}
-      payload={payload}
+      project={mode === 'edit' ? (rest.project ?? project) : undefined}
+      payload={rest.payload ?? payload}
       focusKey={focusKey}
       workspaceId={WORKSPACE_ID}
       onClose={() => setOpen(false)}
@@ -76,12 +98,13 @@ function Harness({ mode, focusKey }: { mode: 'edit' | 'add'; focusKey?: string }
   )
 }
 
-function renderPanel(mode: 'edit' | 'add', focusKey?: string) {
+function renderPanel(mode: 'edit' | 'add', options: PanelOptions | string = {}) {
+  const opts = typeof options === 'string' ? { focusKey: options } : options
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <Auth0TestProvider>
       <QueryClientProvider client={client}>
-        <Harness mode={mode} focusKey={focusKey} />
+        <Harness mode={mode} {...opts} />
       </QueryClientProvider>
     </Auth0TestProvider>,
   )
@@ -164,12 +187,12 @@ describe('DeliverablePanel add mode', () => {
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('')
     expect(screen.getByRole('button', { name: 'Add deliverable' })).toBeDisabled()
 
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: ' Billing ' } })
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: ' Reporting ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add deliverable' }))
 
     await waitFor(() => expect(postsTo(fetchMock)).toHaveLength(1))
     expect(JSON.parse(String(postsTo(fetchMock)[0][1]?.body))).toEqual({
-      ops: [{ op: 'task.create', ref: 'new', name: 'Billing', group: null }],
+      ops: [{ op: 'task.create', ref: 'new', name: 'Reporting', group: null }],
       expected: {},
     })
     await waitFor(() => expect(container.querySelector('dialog')?.hasAttribute('open')).toBe(false))
@@ -265,5 +288,295 @@ describe('DeliverablePanel milestones (EDIT-03, D-07)', () => {
     stubFetch()
     renderPanel('edit')
     expect(document.activeElement).toBe(screen.getByLabelText('Name'))
+  })
+})
+
+describe('DeliverablePanel details form (EDIT-01, D-15, D-16)', () => {
+  const groupedProject: ApiProject = {
+    ...project,
+    group_id: GROUP_MOBILE,
+    group_name: 'Mobile',
+    tags: ['alpha', 'beta'],
+    external_link: 'https://example.com/portal',
+    at_risk: true,
+    descoped: false,
+    show_in_timeline: false,
+  }
+  const select = () => screen.getByLabelText('Group') as HTMLSelectElement
+  const lastBody = (fetchMock: ReturnType<typeof stubFetch>) => JSON.parse(String(postsTo(fetchMock)[0][1]?.body))
+
+  it('renders the Group, Tags and External link controls and the three checkboxes', () => {
+    stubFetch()
+    renderPanel('edit')
+    const labels = ['Group', 'Tags', 'External link', 'At risk', 'Descoped', 'Show in timeline']
+    const missing = labels.filter((label) => screen.queryByLabelText(label) === null)
+    expect(missing.join(', ')).toBe('')
+  })
+
+  it('prefills every field from the loaded deliverable and lists No group first, then groups by position', () => {
+    stubFetch()
+    renderPanel('edit', { project: groupedProject, payload: { ...payload, projects: [groupedProject, otherProject] } })
+    expect(screen.getByRole('heading', { name: 'Details' })).toBeInTheDocument()
+    expect(Array.from(select().options).map((o) => o.textContent)).toEqual(['No group', 'Platform', 'Mobile'])
+    expect(select().value).toBe(GROUP_MOBILE)
+    expect((screen.getByLabelText('Tags') as HTMLTextAreaElement).value).toBe('alpha, beta')
+    expect(screen.getByText('(comma-separated)')).toBeInTheDocument()
+    expect((screen.getByLabelText('External link') as HTMLInputElement).value).toBe('https://example.com/portal')
+    expect(screen.getByLabelText('At risk')).toBeChecked()
+    expect(screen.getByLabelText('Descoped')).not.toBeChecked()
+    expect(screen.getByLabelText('Show in timeline')).not.toBeChecked()
+  })
+
+  it('selects No group for a deliverable without a group', () => {
+    stubFetch()
+    renderPanel('edit')
+    expect(select().value).toBe('')
+    expect(screen.getByLabelText('Show in timeline')).toBeChecked()
+  })
+
+  it('posts task.update with only the tags when only the tags changed (empty entries dropped)', async () => {
+    const fetchMock = stubFetch()
+    renderPanel('edit')
+    fireEvent.change(screen.getByLabelText('Tags'), { target: { value: ' a, , b ,' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(postsTo(fetchMock)).toHaveLength(1))
+    expect(lastBody(fetchMock)).toEqual({
+      ops: [{ op: 'task.update', id: PROJECT_ID, patch: { tags: ['a', 'b'] } }],
+      expected: { [PROJECT_ID]: 7 },
+    })
+  })
+
+  it('posts the group id, null for No group, the link and the flags in one task.update patch', async () => {
+    const fetchMock = stubFetch()
+    renderPanel('edit', { project: groupedProject, payload: { ...payload, projects: [groupedProject, otherProject] } })
+    fireEvent.change(select(), { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText('External link'), { target: { value: '' } })
+    fireEvent.click(screen.getByLabelText('At risk'))
+    fireEvent.click(screen.getByLabelText('Show in timeline'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(postsTo(fetchMock)).toHaveLength(1))
+    expect(lastBody(fetchMock).ops).toEqual([
+      {
+        op: 'task.update',
+        id: PROJECT_ID,
+        patch: { group: null, link: null, atRisk: false, showInTimeline: true },
+      },
+    ])
+  })
+
+  it('opens add mode empty with Name focused, No group, Show in timeline checked and no dates', () => {
+    stubFetch()
+    renderPanel('add')
+    expect(screen.getByRole('heading', { name: 'Add deliverable' })).toBeInTheDocument()
+    expect(document.activeElement).toBe(screen.getByLabelText('Name'))
+    expect(select().value).toBe('')
+    expect(screen.getByLabelText('Show in timeline')).toBeChecked()
+    expect(screen.getByLabelText('At risk')).not.toBeChecked()
+    expect(Array.from(document.querySelectorAll<HTMLInputElement>('input[type="date"]')).map((el) => el.value)).toEqual([
+      '',
+      '',
+      '',
+    ])
+  })
+
+  it('posts task.create with the group, details and milestone dates in one op and an empty expected map', async () => {
+    const fetchMock = stubFetch()
+    renderPanel('add')
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Payments' } })
+    fireEvent.change(select(), { target: { value: GROUP_PLATFORM } })
+    fireEvent.change(screen.getByLabelText('Tags'), { target: { value: 'x' } })
+    fireEvent.change(screen.getByLabelText('External link'), { target: { value: 'https://e.com' } })
+    fireEvent.click(screen.getByLabelText('Show in timeline'))
+    fireEvent.change(screen.getByLabelText('UAT Complete (A2)'), { target: { value: '2026-05-01' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add deliverable' }))
+    await waitFor(() => expect(postsTo(fetchMock)).toHaveLength(1))
+    expect(lastBody(fetchMock)).toEqual({
+      ops: [
+        {
+          op: 'task.create',
+          ref: 'new',
+          name: 'Payments',
+          group: GROUP_PLATFORM,
+          showInTimeline: false,
+          tags: ['x'],
+          link: 'https://e.com',
+          milestones: { A2: '2026-05-01' },
+        },
+      ],
+      expected: {},
+    })
+  })
+
+  it('takes the entity noun from the workspace labels', () => {
+    stubFetch()
+    const labelled = { ...payload, workspace: { ...payload.workspace, entity_labels: { singular: 'Initiative' } } }
+    renderPanel('add', { payload: labelled })
+    expect(screen.getByRole('heading', { name: 'Add initiative' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add initiative' })).toBeInTheDocument()
+  })
+})
+
+describe('DeliverablePanel validation (D-16)', () => {
+  const nameInput = () => screen.getByLabelText('Name') as HTMLInputElement
+  const form = (container: HTMLElement) => container.querySelector('form') as HTMLFormElement
+
+  it('shows the empty-name message on blur, with aria-invalid and the id on Save', () => {
+    stubFetch()
+    renderPanel('add')
+    expect(screen.queryByText('Enter a deliverable name.')).toBeNull()
+    fireEvent.blur(nameInput())
+    const message = screen.getByText('Enter a deliverable name.')
+    expect(nameInput()).toHaveAttribute('aria-invalid', 'true')
+    expect(nameInput().getAttribute('aria-describedby')).toContain(message.id)
+    const save = screen.getByRole('button', { name: 'Add deliverable' })
+    expect(save).toBeDisabled()
+    expect(save.getAttribute('aria-describedby')).toBe(message.id)
+  })
+
+  it('shows the duplicate-name message on blur and keeps Save disabled', () => {
+    stubFetch()
+    renderPanel('add')
+    fireEvent.change(nameInput(), { target: { value: 'Billing' } })
+    fireEvent.blur(nameInput())
+    expect(screen.getByText('A deliverable named "Billing" already exists. Names must be unique.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add deliverable' })).toBeDisabled()
+  })
+
+  it('allows keeping the deliverable\'s own name and shows the duplicate message on submit without a blur', () => {
+    const fetchMock = stubFetch()
+    const { container } = renderPanel('edit')
+    fireEvent.change(nameInput(), { target: { value: 'Billing' } })
+    fireEvent.submit(form(container))
+    expect(screen.getByText('A deliverable named "Billing" already exists. Names must be unique.')).toBeInTheDocument()
+    expect(document.activeElement).toBe(nameInput())
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('rejects a javascript: link with the shared message and Save focuses the first invalid control', () => {
+    const fetchMock = stubFetch()
+    const { container } = renderPanel('edit')
+    fireEvent.change(screen.getByLabelText('External link'), { target: { value: 'javascript:alert(1)' } })
+    expect(screen.getByText('Enter a link that starts with http:// or https://.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    fireEvent.submit(form(container))
+    expect(document.activeElement).toBe(screen.getByLabelText('External link'))
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    // With the name also invalid, the first control in the panel's order (Name) takes focus.
+    fireEvent.change(nameInput(), { target: { value: 'Billing' } })
+    fireEvent.submit(form(container))
+    expect(document.activeElement).toBe(nameInput())
+  })
+
+  it('names the too-long name rule once the name passes 200 characters', () => {
+    stubFetch()
+    renderPanel('add')
+    fireEvent.change(nameInput(), { target: { value: 'n'.repeat(201) } })
+    fireEvent.blur(nameInput())
+    expect(screen.getByText('Names can be at most 200 characters.')).toBeInTheDocument()
+  })
+
+  it('shows Saving… with every footer button disabled while the save is pending', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
+    renderPanel('edit')
+    fireEvent.change(nameInput(), { target: { value: 'Renamed' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByRole('button', { name: 'Saving…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Discard changes' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Close deliverable panel' })).toBeDisabled()
+  })
+})
+
+describe('DeliverablePanel dirty close', () => {
+  const dialog = (container: HTMLElement) => container.querySelector('dialog') as HTMLDialogElement
+  const pressEscape = (container: HTMLElement) =>
+    fireEvent(dialog(container), new Event('cancel', { cancelable: true }))
+  const isOpen = (container: HTMLElement) => dialog(container).hasAttribute('open')
+
+  it('closes a pristine panel at once on Escape, the backdrop and the close icon', async () => {
+    stubFetch()
+    const first = renderPanel('edit')
+    pressEscape(first.container)
+    await waitFor(() => expect(isOpen(first.container)).toBe(false))
+    first.unmount()
+
+    const second = renderPanel('edit')
+    fireEvent.click(dialog(second.container))
+    await waitFor(() => expect(isOpen(second.container)).toBe(false))
+    second.unmount()
+
+    const third = renderPanel('edit')
+    fireEvent.click(screen.getByRole('button', { name: 'Close deliverable panel' }))
+    await waitFor(() => expect(isOpen(third.container)).toBe(false))
+  })
+
+  it('asks before discarding a dirty draft, with Keep editing focused', async () => {
+    const fetchMock = stubFetch()
+    const { container } = renderPanel('edit')
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Changed' } })
+    pressEscape(container)
+
+    expect(screen.getByText('You have unsaved changes.')).toBeInTheDocument()
+    expect(isOpen(container)).toBe(true)
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep editing' }))
+    // The bar replaces the footer row.
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+    expect(screen.queryByText('You have unsaved changes.')).toBeNull()
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Changed')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close deliverable panel' }))
+    expect(screen.getByText('You have unsaved changes.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    await waitFor(() => expect(isOpen(container)).toBe(false))
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('treats a backdrop click on a dirty draft like Escape', () => {
+    stubFetch()
+    const { container } = renderPanel('edit')
+    fireEvent.click(screen.getByLabelText('Show in timeline'))
+    fireEvent.click(dialog(container))
+    expect(screen.getByText('You have unsaved changes.')).toBeInTheDocument()
+    expect(isOpen(container)).toBe(true)
+  })
+
+  it('lets the footer Discard changes close a dirty draft without asking', async () => {
+    const fetchMock = stubFetch()
+    const { container } = renderPanel('edit')
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Changed' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    await waitFor(() => expect(isOpen(container)).toBe(false))
+    expect(screen.queryByText('You have unsaved changes.')).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('DeliverablePanel long text and style rules (UI-SPEC backstop)', () => {
+  it('takes a 200-character name and 40 tags with no error and no horizontal overflow', () => {
+    stubFetch()
+    renderPanel('add')
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'n'.repeat(200) } })
+    const tags = Array.from({ length: 40 }, (_, i) => `a-rather-long-tag-name-${i}`).join(', ')
+    fireEvent.change(screen.getByLabelText('Tags'), { target: { value: tags } })
+    fireEvent.blur(screen.getByLabelText('Name'))
+
+    expect(screen.queryByText('Names can be at most 200 characters.')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Add deliverable' })).toBeEnabled()
+    // Tags is a textarea, so a long list wraps instead of scrolling sideways inside one line.
+    expect(screen.getByLabelText('Tags').tagName).toBe('TEXTAREA')
+    const body = screen.getByLabelText('Tags').closest('.overflow-y-auto') as HTMLElement
+    expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth)
+    expect(body.className).toContain('min-w-0')
+    expect(body.className).toContain('break-words')
+  })
+
+  it('uses only the UI-SPEC type and spacing scale', () => {
+    const banned = /\btext-(xs|sm|base|lg)\b|\bfont-(medium|bold|normal|semibold)\b|\bpx-(3|5)\b|\bpy-(1\.5|3)\b|\bgap-(5|sm|lg)\b/
+    for (const file of ['./DeliverablePanel.tsx', './deliverableDraft.ts']) {
+      const source = readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8')
+      expect(source.match(banned)).toBeNull()
+    }
   })
 })
