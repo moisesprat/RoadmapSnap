@@ -42,6 +42,21 @@ describe('LiteTimelineGrid golden markup', () => {
         )
         expect(normalizeMarkup(container.firstElementChild as Element)).toBe(normalizeHtmlString(liteHtml.timeline))
       })
+
+      // D-01 parity guardrail: editing adds role, tabindex, aria-label, data-* and handlers, nothing a screenshot sees.
+      // Normalizing those away must leave exactly the editable-false markup, and so Lite's own.
+      it(`${fixtureName} / ${state.name} with editable differs from the editable-false markup in attributes only`, async () => {
+        const { roadmapModel, liteHtml } = await liteModelFor(fixtures[fixtureName], state.patch)
+        const plain = render(<LiteTimelineGrid model={roadmapModel.timeline} onToggleGroup={noop} onToggleGraph={noop} />)
+        const plainMarkup = normalizeMarkup(plain.container.firstElementChild as Element)
+        plain.unmount()
+        const { container } = render(
+          <LiteTimelineGrid model={roadmapModel.timeline} onToggleGroup={noop} onToggleGraph={noop} editable onEditRow={noop} />,
+        )
+        const editable = normalizeMarkup(container.firstElementChild as Element)
+        expect(editable).toBe(plainMarkup)
+        expect(editable).toBe(normalizeHtmlString(liteHtml.timeline))
+      })
     }
   }
 })
@@ -184,6 +199,9 @@ describe('LiteTimelineGrid edit entry points (D-01, D-04)', () => {
     const { container } = render(
       <LiteTimelineGrid model={roadmapModel.timeline} onToggleGroup={noop} onToggleGraph={noop} editable onEditRow={onEditRow} />,
     )
+    // Group toggling and the dependency graph keep their own meaning; neither may also open the editor.
+    expect(container.querySelector('.group-header')).not.toBeNull()
+    expect(container.querySelector('.dependency-icon')).not.toBeNull()
     for (const selector of ['.group-header', '.dependency-icon', '.info-link', '.status-indicator', '.risk-indicator']) {
       const targets = Array.from(container.querySelectorAll(selector))
       for (const target of targets) {
