@@ -15,7 +15,7 @@ export const secondaryButton = `h-8 rounded-sm border border-border bg-bg-white 
 export const dangerButton = `h-8 rounded-sm bg-danger px-4 text-14 font-600 text-on-accent hover:brightness-90 ${focusRing} ${disabled}`
 
 /** A destructive action that is text only: Delete deliverable in the panel footer, Remove on a dependency row. */
-export const textDangerButton = `h-8 rounded-sm px-2 text-14 font-400 text-danger hover:underline ${focusRing} ${disabled}`
+export const textDangerButton = `h-8 rounded-sm px-2 text-14 font-400 text-danger-text hover:underline ${focusRing} ${disabled}`
 
 /** A neutral action that is text only: Clear date next to a date input. */
 export const textButton = `h-8 shrink-0 rounded-sm px-2 text-14 font-400 text-text-dark hover:underline ${focusRing} ${disabled}`

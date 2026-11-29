@@ -7,8 +7,11 @@
 // the values loaded at that moment and a background refetch can never change the version a Save sends.
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent, MouseEvent, MutableRefObject } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { entityNouns, getMilestones, payloadToModel } from '@roadmapsnap/core'
+import { ApiError } from '../../api/client'
 import type { ApiProject, ApiWorkspaceWithProjects } from '../../api/client'
+import { useApi } from '../../hooks/useApi'
 import { useChangeSet } from '../../hooks/useChangeSet'
 import {
   dialogShell,
@@ -29,6 +32,12 @@ import {
   orderWarnings,
 } from './deliverableDraft'
 import type { Draft, Snapshot } from './deliverableDraft'
+
+/** Whether a 404's error list is about this deliverable (or says nothing, as a bare "not found" does). */
+function namesDeliverable(details: unknown, id: string | undefined): boolean {
+  if (!Array.isArray(details) || details.length === 0) return true
+  return details.some((item) => typeof item === 'object' && item !== null && (item as { id?: unknown }).id === id)
+}
 
 export interface DeliverablePanelProps {
   open: boolean
@@ -140,12 +149,18 @@ function PanelForm({
   const linkRef = useRef<HTMLInputElement>(null)
   const keepEditingRef = useRef<HTMLButtonElement>(null)
   const dateRefs = useRef<Record<string, HTMLInputElement | null>>({})
+  const api = useApi()
+  const queryClient = useQueryClient()
   const changeSet = useChangeSet(workspaceId)
   const isPending = changeSet.isPending
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshFailed, setRefreshFailed] = useState(false)
+  // Set when a refresh finds the deliverable gone from the server.
+  const [gone, setGone] = useState(false)
 
   // What the panel was opened on. It changes only when the panel is opened again, so the version a Save sends is the
   // one that was loaded (D-10) however many background refetches happen in between.
-  const [snapshot] = useState<Snapshot>({ project, payload })
+  const [snapshot, setSnapshot] = useState<Snapshot>({ project, payload })
   const model = useMemo(() => payloadToModel(effectivePayload(snapshot)), [snapshot])
   const milestones = useMemo(() => getMilestones(model.workspace.workflow), [model])
   const [draft, setDraft] = useState<Draft>(() => loadDraft(snapshot))
@@ -162,6 +177,16 @@ function PanelForm({
   const warnings = useMemo(() => orderWarnings(snapshot, draft), [snapshot, draft])
   const hasErrors = errors.length > 0
   const dirty = isDirty(draft, snapshot)
+
+  // The save failure, read only by its status and machine code (never its message text). Exactly one banner shows:
+  // deleted, then conflict, then forbidden, then the generic failure.
+  const saveError = changeSet.error instanceof ApiError ? changeSet.error : null
+  const isDeleted =
+    isEdit && (gone || (saveError?.code === 'NOT_FOUND' && namesDeliverable(saveError.details, snapshot.project?.id)))
+  const isConflict = !isDeleted && saveError?.status === 409 && saveError.code === 'CONFLICT'
+  const isForbidden = !isDeleted && !isConflict && saveError?.status === 403
+  const isFailure = !isDeleted && !isConflict && !isForbidden && changeSet.isError
+  const blocked = isDeleted || isConflict
 
   // Focus Name, or the milestone's date input when opened from a marker press. Registered for the dialog's open effect
   // and run on mount too, for a panel that switches deliverable while already showing.
@@ -222,7 +247,7 @@ function PanelForm({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    if (isPending) return
+    if (isPending || blocked || refreshing) return
     if (hasErrors) {
       setSubmitted(true)
       focusFirstInvalid()
@@ -233,20 +258,60 @@ function PanelForm({
       onClose()
       return
     }
-    changeSet.mutate({ ops: built.ops, expected: built.expected }, { onSuccess: onClose })
+    changeSet.mutate(
+      { ops: built.ops, expected: built.expected },
+      {
+        onSuccess: onClose,
+        // A write refused for role loses the editor UI: refetch who the user is so the page falls back to viewer.
+        onError: (error) => {
+          if (error instanceof ApiError && error.status === 403) queryClient.invalidateQueries({ queryKey: ['me'] })
+        },
+      },
+    )
+  }
+
+  // D-11: refetch the roadmap and replace the draft with the server's version, discarding the local edits.
+  async function refresh() {
+    setRefreshing(true)
+    setRefreshFailed(false)
+    try {
+      const fresh = await queryClient.fetchQuery({
+        queryKey: ['workspace', workspaceId, 'projects'],
+        queryFn: () => api.getWorkspaceProjects(workspaceId),
+        staleTime: 0,
+      })
+      const next = snapshot.project ? fresh.projects.find((p) => p.id === snapshot.project?.id) : undefined
+      if (snapshot.project && !next) {
+        setGone(true)
+        return
+      }
+      const nextSnapshot: Snapshot = { project: next, payload: fresh }
+      setSnapshot(nextSnapshot)
+      setDraft(loadDraft(nextSnapshot))
+      setNameTouched(false)
+      setSubmitted(false)
+      changeSet.reset()
+    } catch {
+      setRefreshFailed(true)
+    } finally {
+      setRefreshing(false)
+    }
   }
 
   const title = `${isEdit ? 'Edit' : 'Add'} ${nouns.singularLower}`
   const submitLabel = isPending ? (isEdit ? 'Saving…' : 'Adding…') : isEdit ? 'Save changes' : `Add ${nouns.singularLower}`
-  const failure = changeSet.error instanceof Error ? changeSet.error.message : ''
+  const failureDetail = changeSet.error instanceof Error ? changeSet.error.message : ''
   const dateErrorId = (key: string) => `${ids}-date-${key}-error`
   const nameError = nameTouched || submitted ? fieldErrors.name : undefined
   const nameErrorId = `${ids}-name-error`
   const tagsErrorId = `${ids}-tags-error`
   const linkErrorId = `${ids}-link-error`
+  const bannerId = `${ids}-banner`
   const firstDateError = milestones.find((m) => fieldErrors.dates[m.key])
   // The id of the first message that is both showing and the reason Save is disabled.
-  const submitDescribedBy = nameError
+  const submitDescribedBy = blocked
+    ? bannerId
+    : nameError
     ? nameErrorId
     : fieldErrors.tags
       ? tagsErrorId
@@ -274,10 +339,54 @@ function PanelForm({
           </svg>
         </button>
       </div>
-      {failure && (
-        <p role="alert" className="border-b border-border px-6 py-2 text-12 font-400 text-danger">
-          {failure}
-        </p>
+      {(isDeleted || isConflict || isForbidden || isFailure) && (
+        <div role="alert" className="flex flex-col gap-2 border-b-2 border-danger-text bg-bg-secondary px-6 py-4">
+          <div className="flex items-start gap-2">
+            <svg
+              viewBox="0 0 24 24"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className="mt-1 shrink-0 text-danger-text"
+            >
+              <path d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0zm-9 3.75h.008v.008H12v-.008z" />
+            </svg>
+            <div className="flex min-w-0 flex-col gap-1">
+              <p id={bannerId} className="text-14 font-400 text-danger-text">
+                {isDeleted
+                  ? `This ${nouns.singularLower} was deleted by someone else.`
+                  : isConflict
+                    ? `Someone else changed this ${nouns.singularLower}. Refresh to see their version.`
+                    : isForbidden
+                      ? "You don't have permission to change this roadmap."
+                      : `Could not save the ${nouns.singularLower}. Try again.`}
+              </p>
+              {isFailure && failureDetail && <p className="text-12 font-400 text-text-light">{failureDetail}</p>}
+              {isConflict && refreshFailed && (
+                <p className="text-12 font-400 text-text-light">Could not refresh. Try again.</p>
+              )}
+            </div>
+          </div>
+          {isConflict && (
+            <div>
+              <button type="button" disabled={refreshing} onClick={refresh} className={secondaryButton}>
+                {refreshing ? 'Refreshing…' : 'Refresh'}
+              </button>
+            </div>
+          )}
+          {isDeleted && (
+            <div>
+              <button type="button" onClick={onClose} className={secondaryButton}>
+                Close panel
+              </button>
+            </div>
+          )}
+        </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col gap-6 overflow-y-auto break-words p-6">
         <section aria-labelledby={`${ids}-details`} className="flex flex-col gap-4">
@@ -302,7 +411,7 @@ function PanelForm({
               className={fieldInput}
             />
             {nameError && (
-              <p id={nameErrorId} className="text-12 font-400 text-danger">
+              <p id={nameErrorId} className="text-12 font-400 text-danger-text">
                 {nameError.message}
               </p>
             )}
@@ -345,7 +454,7 @@ function PanelForm({
               className={fieldTextarea}
             />
             {fieldErrors.tags && (
-              <p id={tagsErrorId} className="text-12 font-400 text-danger">
+              <p id={tagsErrorId} className="text-12 font-400 text-danger-text">
                 {fieldErrors.tags.message}
               </p>
             )}
@@ -368,7 +477,7 @@ function PanelForm({
               className={fieldInput}
             />
             {fieldErrors.link && (
-              <p id={linkErrorId} className="text-12 font-400 text-danger">
+              <p id={linkErrorId} className="text-12 font-400 text-danger-text">
                 {fieldErrors.link.message}
               </p>
             )}
@@ -433,7 +542,7 @@ function PanelForm({
                   )}
                 </div>
                 {error && (
-                  <p id={dateErrorId(key)} className="text-12 font-400 text-danger">
+                  <p id={dateErrorId(key)} className="text-12 font-400 text-danger-text">
                     {error.message}
                   </p>
                 )}
@@ -483,8 +592,8 @@ function PanelForm({
           </button>
           <button
             type="submit"
-            disabled={isPending || hasErrors}
-            aria-describedby={hasErrors ? submitDescribedBy : undefined}
+            disabled={isPending || hasErrors || blocked || refreshing}
+            aria-describedby={hasErrors || blocked ? submitDescribedBy : undefined}
             className={primaryButton}
           >
             {submitLabel}

@@ -40,6 +40,9 @@
   --color-accent: #0065ff;
   --color-on-accent: #ffffff;
   --color-danger: #c42b0a;
+  /* Danger-colored text and icons. --color-danger is a fill (white on it passes); as text it fails on dark. Each
+     theme's own danger resolves here, and dark overrides it below. Guarded by tests/guards/danger-text.test.js. */
+  --color-danger-text: var(--color-danger);
 }
 
 /* Dark theme — [data-theme="dark"] only (D-07) */
@@ -72,6 +75,7 @@
   --color-accent: #2563eb;
   --color-on-accent: #ffffff;
   --color-danger: #dc2626;
+  --color-danger-text: #f87171;
 }
 
 /* Lite + app: monochrome (white/gray UI; risk red; dependency arrows RAG from JS; icons gray) */
