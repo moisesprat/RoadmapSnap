@@ -128,12 +128,12 @@ Plans:
   4. A viewer sees a read-only UI, and the API rejects the viewer's writes
   5. A user can upload a Lite `config.js` and see a preview with a validation report without the file ever being executed, and on confirm gets a new roadmap that renders identically to Lite for that config
 
-**Plans**: 1/19 plans executed
+**Plans**: 2/19 plans executed
 
 Plans:
 **Wave 1**
 - [x] 03-01-PLAN.md — Tracer: op vocabulary (D-22), edit model and applyOps for deliverables and milestone dates with versions, warnings and inverses
-- [ ] 03-02-PLAN.md — V14 groups table, item versions, dependency order, change-set audit; local test-DB wrapper; group-aware test helpers
+- [x] 03-02-PLAN.md — V14 groups table, item versions, dependency order, change-set audit; local test-DB wrapper; group-aware test helpers
 - [ ] 03-03-PLAN.md — API image and CI ship core, the config schema, acorn and ajv
 - [ ] 03-04-PLAN.md — Core positionToDate, milestone marker keys and entityNouns
 
@@ -247,7 +247,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 |-------|----------------|--------|-----------|
 | 1. Tenant & Security Foundation | 10/10 | Complete    | 2026-11-21 |
 | 2. Shared Core & Lite-Identical View | 18/18 | Complete    | 2026-11-27 |
-| 3. Change Engine, Manual Editing & Lite Import | 1/19 | In Progress | - |
+| 3. Change Engine, Manual Editing & Lite Import | 2/19 | In Progress | - |
 | 4. Signup, Organizations & Invites | 0/TBD | Not started | - |
 | 5. AI Usage Limits & Natural-Language Edits | 0/TBD | Not started | - |
 | 6. AI Roadmap Generation & Guided Onboarding | 0/TBD | Not started | - |
