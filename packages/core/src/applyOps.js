@@ -10,6 +10,7 @@
 
 import { validateOps, ERROR_CODES, WARNING_CODES, LIMITS, UUID_PATTERN } from './ops.js';
 import { isIsoDate } from './dates.js';
+import { safeHttpUrl } from './markup.js';
 
 /**
  * @typedef {import('./editModel.js').EditModel} ApplyModel
@@ -45,6 +46,11 @@ import { isIsoDate } from './dates.js';
  *   touchedProjects: Set<string>,
  *   touchedGroups: Set<string>,
  *   changedProjects: Set<string>,
+ *   createdProjects: Set<string>,
+ *   deletedProjects: Set<string>,
+ *   restoreCounter: number,
+ *   restoreRefs: Map<string, string>,
+ *   inverseByOp: Op[][],
  *   milestoneRows: Map<string, { projectId: string, key: string, date: string | null }>,
  *   errors: ApplyError[],
  *   warnings: ApplyWarning[]
@@ -192,7 +198,7 @@ function widenRangeFor(ctx, date, opIndex) {
 /**
  * D-07: warns, never blocks, when a date is strictly earlier than the nearest earlier workflow milestone that has one.
  * @param {Ctx} ctx
- * @param {ApplyProject} row the deliverable as it is before the date is applied
+ * @param {Pick<ApplyProject, "id" | "name">} row the deliverable as it is before the date is applied
  * @param {Record<string, string | null>} milestones the milestones to compare against
  * @param {string} key
  * @param {string | null} date ISO
@@ -237,7 +243,17 @@ function checkMilestone(ctx, key, date, opIndex) {
  * @param {string} id
  */
 function touchProject(ctx, id) {
-    ctx.touchedProjects.add(id);
+    if (!ctx.createdProjects.has(id)) ctx.touchedProjects.add(id);
+}
+
+/**
+ * Records that the columns of a deliverable changed, so a writer issues an UPDATE. Created deliverables are inserted
+ * with their final row instead.
+ * @param {Ctx} ctx
+ * @param {string} id
+ */
+function markChanged(ctx, id) {
+    if (!ctx.createdProjects.has(id)) ctx.changedProjects.add(id);
 }
 
 /** @type {OpHandler} */
@@ -256,29 +272,280 @@ function opMilestoneSet(ctx, op, index) {
     return [{ op: 'milestone.set', task: row.id, key, date: previous }];
 }
 
+/**
+ * Resolves a group field: null (or absent) is no group, an id must exist in this workspace, a ref must name a group
+ * created earlier. Reports the error and returns null on failure; callers compare the error count.
+ * @param {Ctx} ctx
+ * @param {unknown} value
+ * @param {number} opIndex
+ * @returns {string | null}
+ */
+function resolveGroupField(ctx, value, opIndex) {
+    if (value === null || value === undefined) return null;
+    if (typeof value !== 'string') return null;
+    if (UUID_PATTERN.test(value)) {
+        if (!ctx.groups.has(value)) {
+            addError(ctx, ERROR_CODES.NOT_FOUND, opIndex, 'Group not found in this workspace.', { id: value });
+            return null;
+        }
+        return value;
+    }
+    const entry = ctx.refs.get(value);
+    if (!entry || entry.kind !== 'group') {
+        addError(ctx, ERROR_CODES.UNKNOWN_REF, opIndex, '"' + value + '" is not a group created earlier in this change set.', { ref: value });
+        return null;
+    }
+    return entry.id;
+}
+
+/**
+ * Trims tags and checks them: at most LIMITS.TAGS_MAX, each 1..LIMITS.TAG_MAX code points after trimming.
+ * @param {Ctx} ctx
+ * @param {string[]} raw
+ * @param {number} opIndex
+ * @returns {string[]}
+ */
+function checkTags(ctx, raw, opIndex) {
+    if (raw.length > LIMITS.TAGS_MAX) {
+        addError(ctx, ERROR_CODES.INVALID_TAG, opIndex, 'Add at most ' + LIMITS.TAGS_MAX + ' tags.');
+        return [];
+    }
+    /** @type {string[]} */
+    const tags = [];
+    for (const tag of raw) {
+        const trimmed = tag.trim();
+        if (trimmed === '') {
+            addError(ctx, ERROR_CODES.INVALID_TAG, opIndex, 'Tags cannot be empty.');
+        } else if (trimmed.length > LIMITS.TAG_MAX * 2 || Array.from(trimmed).length > LIMITS.TAG_MAX) {
+            addError(ctx, ERROR_CODES.INVALID_TAG, opIndex, 'Tags can be at most ' + LIMITS.TAG_MAX + ' characters.');
+        } else {
+            tags.push(trimmed);
+        }
+    }
+    return tags;
+}
+
+/**
+ * A link is null or an http(s) URL that is at most LIMITS.LINK_MAX long and survives safeHttpUrl unchanged (so no
+ * surrounding whitespace is silently dropped).
+ * @param {Ctx} ctx
+ * @param {string | null} raw
+ * @param {number} opIndex
+ * @returns {string | null}
+ */
+function checkLink(ctx, raw, opIndex) {
+    if (raw === null) return null;
+    if (raw.length > LIMITS.LINK_MAX || safeHttpUrl(raw) !== raw) {
+        addError(ctx, ERROR_CODES.INVALID_LINK, opIndex, 'Enter a link that starts with http:// or https://.');
+        return null;
+    }
+    return raw;
+}
+
+/**
+ * Registers the ref of a creating op. Returns false (after reporting DUPLICATE_REF) when the ref is already taken.
+ * @param {Ctx} ctx
+ * @param {string | null} ref
+ * @param {number} opIndex
+ * @returns {boolean}
+ */
+function claimRef(ctx, ref, opIndex) {
+    if (ref === null) return true;
+    if (ctx.refs.has(ref)) {
+        addError(ctx, ERROR_CODES.DUPLICATE_REF, opIndex, 'The ref "' + ref + '" is used by more than one op.', { ref });
+        return false;
+    }
+    // Poisoned until the creating op succeeds, so a failed create does not trigger UNKNOWN_REF follow-ups.
+    ctx.refs.set(ref, { kind: 'project', id: null });
+    return true;
+}
+
+/**
+ * @param {Ctx} ctx
+ * @returns {string}
+ */
+function nextId(ctx) {
+    if (typeof ctx.opts.newId !== 'function') {
+        throw new TypeError('applyOps needs opts.newId to create entities');
+    }
+    return ctx.opts.newId();
+}
+
+/** @type {OpHandler} */
+function opTaskCreate(ctx, op, index) {
+    const ref = typeof op.ref === 'string' ? op.ref : null;
+    if (!claimRef(ctx, ref, index)) return null;
+    const before = ctx.errors.length;
+
+    const name = checkName(ctx, op.name, null, index);
+    const groupId = resolveGroupField(ctx, op.group, index);
+    const tags = Array.isArray(op.tags) ? checkTags(ctx, op.tags, index) : [];
+    const link = checkLink(ctx, op.link === undefined ? null : op.link, index);
+    const given = /** @type {Record<string, string | null>} */ (op.milestones || {});
+    for (const key of Object.keys(given)) checkMilestone(ctx, key, given[key], index);
+    if (ctx.errors.length > before || name === null) return null;
+
+    const id = nextId(ctx);
+    let displayOrder = 0;
+    for (const row of ctx.projects.values()) displayOrder = Math.max(displayOrder, row.displayOrder + 1);
+    /** @type {Record<string, string | null>} */
+    let milestones = {};
+    for (const key of ctx.workflowKeys) {
+        if (!Object.hasOwn(given, key)) continue;
+        const date = given[key];
+        if (date === null) continue;
+        warnMilestoneOrder(ctx, { id, name }, milestones, key, date, index);
+        widenRangeFor(ctx, date, index);
+        milestones = withEntry(milestones, key, date);
+        ctx.milestoneRows.set(JSON.stringify([id, key]), { projectId: id, key, date });
+    }
+    ctx.createdProjects.add(id);
+    ctx.projects.set(id, {
+        id,
+        name,
+        groupId,
+        atRisk: op.atRisk === true,
+        descoped: op.descoped === true,
+        showInTimeline: op.showInTimeline !== false,
+        tags,
+        link,
+        displayOrder,
+        version: 1,
+        milestones,
+    });
+    if (ref !== null) ctx.refs.set(ref, { kind: 'project', id });
+    return [{ op: 'task.delete', id }];
+}
+
+/** Patch field name to deliverable row field. */
+const PATCH_ROW_FIELDS = /** @type {Record<string, keyof ApplyProject>} */ ({
+    name: 'name',
+    group: 'groupId',
+    atRisk: 'atRisk',
+    descoped: 'descoped',
+    showInTimeline: 'showInTimeline',
+    tags: 'tags',
+    link: 'link',
+});
+
 /** @type {OpHandler} */
 function opTaskUpdate(ctx, op, index) {
     const row = resolveProject(ctx, op.id, index);
     if (!row) return null;
     const patch = /** @type {Record<string, any>} */ (op.patch);
-    const supported = ['name'];
-    const unsupported = Object.keys(patch).filter(field => !supported.includes(field));
-    if (unsupported.length > 0) {
-        addError(ctx, ERROR_CODES.INVALID_OP, index, 'task.update does not support the field "' + unsupported[0] + '" yet.');
-        return null;
+    const before = ctx.errors.length;
+    /** @type {Record<string, any>} */
+    const next = {};
+    /** @type {Record<string, any>} */
+    const previous = {};
+    for (const field of Object.keys(patch)) {
+        const rowField = PATCH_ROW_FIELDS[field];
+        previous[field] = Array.isArray(row[rowField]) ? [...row.tags] : row[rowField];
+        switch (field) {
+            case 'name':
+                next[rowField] = checkName(ctx, patch.name, row.id, index);
+                break;
+            case 'group':
+                next[rowField] = resolveGroupField(ctx, patch.group, index);
+                break;
+            case 'tags':
+                next[rowField] = checkTags(ctx, patch.tags, index);
+                break;
+            case 'link':
+                next[rowField] = checkLink(ctx, patch.link, index);
+                break;
+            default:
+                next[rowField] = patch[field];
+                break;
+        }
     }
-    const name = checkName(ctx, patch.name, row.id, index);
-    if (name === null) return null;
-    ctx.projects.set(row.id, { ...row, name });
-    ctx.changedProjects.add(row.id);
+    if (ctx.errors.length > before) return null;
+    ctx.projects.set(row.id, { ...row, ...next });
+    markChanged(ctx, row.id);
     touchProject(ctx, row.id);
-    return [{ op: 'task.update', id: row.id, patch: { name: row.name } }];
+    return [{ op: 'task.update', id: row.id, patch: previous }];
+}
+
+/**
+ * Called when an entity leaves the model inside the set. Earlier undo ops that edit it (task.update, milestone.set) or
+ * remove its edges are dropped, because the undo recreates it from its starting state. Undo ops that add an edge to it
+ * are kept and later re-pointed at its restore ref; they are dropped only when the entity never existed before the set.
+ * @param {Ctx} ctx
+ * @param {string} id
+ * @param {boolean} existedBefore
+ */
+function purgeInverseMentions(ctx, id, existedBefore) {
+    for (let k = 0; k < ctx.inverseByOp.length; k++) {
+        const list = ctx.inverseByOp[k];
+        if (!list) continue;
+        ctx.inverseByOp[k] = list.filter(o => {
+            const mentions = o.id === id || o.task === id || o.dependsOn === id;
+            if (!mentions) return true;
+            return existedBefore && o.op === 'dependency.add';
+        });
+    }
+}
+
+/** @type {OpHandler} */
+function opTaskDelete(ctx, op, index) {
+    const row = resolveProject(ctx, op.id, index);
+    if (!row) return null;
+    const id = row.id;
+    const wasCreated = ctx.createdProjects.has(id);
+    // D-13: the undo recreates the deliverable as it was when the set began, plus every edge it had at delete time.
+    const base = wasCreated ? row : (ctx.original.projects.get(id) || row);
+    const inbound = ctx.dependencies.filter(edge => edge.taskId === id).sort((a, b) => a.position - b.position);
+    const outbound = ctx.dependencies.filter(edge => edge.dependsOnId === id && edge.taskId !== id);
+
+    /** @type {Op[]} */
+    const inverse = [];
+    if (!wasCreated) {
+        ctx.restoreCounter += 1;
+        const restoreRef = 'restore_' + ctx.restoreCounter;
+        ctx.restoreRefs.set(id, restoreRef);
+        /** @type {Record<string, string>} */
+        let dated = {};
+        for (const key of ctx.workflowKeys) {
+            const date = Object.hasOwn(base.milestones, key) ? base.milestones[key] : null;
+            if (typeof date === 'string') dated = withEntry(dated, key, date);
+        }
+        inverse.push({
+            op: 'task.create', ref: restoreRef, name: base.name, group: base.groupId, atRisk: base.atRisk,
+            descoped: base.descoped, showInTimeline: base.showInTimeline, tags: [...base.tags], link: base.link,
+            milestones: dated,
+        });
+        for (const edge of inbound) {
+            inverse.push({ op: 'dependency.add', task: restoreRef, dependsOn: edge.dependsOnId, fromMilestone: edge.fromMilestone, toMilestone: edge.toMilestone });
+        }
+        for (const edge of outbound) {
+            inverse.push({ op: 'dependency.add', task: edge.taskId, dependsOn: restoreRef, fromMilestone: edge.fromMilestone, toMilestone: edge.toMilestone });
+        }
+    }
+    // Everything an earlier op did to this deliverable is covered by recreating it from its starting state.
+    purgeInverseMentions(ctx, id, !wasCreated);
+
+    ctx.projects.delete(id);
+    ctx.dependencies = ctx.dependencies.filter(edge => edge.taskId !== id && edge.dependsOnId !== id);
+    for (const edge of outbound) {
+        // Cascade: the blocked deliverable loses an inbound edge. It is bumped but never version-checked.
+        if (ctx.projects.has(edge.taskId)) touchProject(ctx, edge.taskId);
+    }
+    for (const key of [...ctx.milestoneRows.keys()]) {
+        if (/** @type {{ projectId: string }} */ (ctx.milestoneRows.get(key)).projectId === id) ctx.milestoneRows.delete(key);
+    }
+    ctx.touchedProjects.delete(id);
+    ctx.changedProjects.delete(id);
+    if (wasCreated) ctx.createdProjects.delete(id);
+    else ctx.deletedProjects.add(id);
+    return inverse;
 }
 
 /** @type {Record<string, OpHandler>} */
 const HANDLERS = {
     'milestone.set': opMilestoneSet,
+    'task.create': opTaskCreate,
     'task.update': opTaskUpdate,
+    'task.delete': opTaskDelete,
 };
 
 /**
@@ -461,13 +728,16 @@ export function applyOps(model, ops, opts) {
         touchedProjects: new Set(),
         touchedGroups: new Set(),
         changedProjects: new Set(),
+        createdProjects: new Set(),
+        deletedProjects: new Set(),
+        restoreCounter: 0,
+        restoreRefs: new Map(),
+        inverseByOp: [],
         milestoneRows: new Map(),
         errors: [],
         warnings: [],
     };
 
-    /** @type {Op[][]} */
-    const inverseByOp = [];
     list.forEach((op, index) => {
         const handler = Object.hasOwn(HANDLERS, op.op) ? HANDLERS[op.op] : null;
         if (!handler) {
@@ -475,7 +745,7 @@ export function applyOps(model, ops, opts) {
             return;
         }
         const inverse = handler(ctx, op, index);
-        if (inverse) inverseByOp[index] = inverse;
+        if (inverse) ctx.inverseByOp[index] = inverse;
     });
     if (ctx.errors.length > 0) return failure(model, ctx.errors);
 
@@ -484,7 +754,10 @@ export function applyOps(model, ops, opts) {
     const versions = {};
     const nextProjects = new Map();
     for (const [id, row] of ctx.projects) {
-        if (ctx.touchedProjects.has(id)) {
+        if (ctx.createdProjects.has(id)) {
+            versions[id] = 1;
+            nextProjects.set(id, row);
+        } else if (ctx.touchedProjects.has(id)) {
             const version = row.version + 1;
             versions[id] = version;
             nextProjects.set(id, { ...row, version });
@@ -503,7 +776,17 @@ export function applyOps(model, ops, opts) {
         }
     }
 
-    const inverseOps = inverseByOp.filter(Boolean).reverse().flat();
+    // An edge captured when one deliverable was deleted may name another that is deleted later in the same set. The undo
+    // restores the later one first, so such ids are replaced by that restore ref.
+    const inverseOps = ctx.inverseByOp.filter(Boolean).reverse().flat().map(inverseOp => (
+        inverseOp.op === 'dependency.add'
+            ? {
+                ...inverseOp,
+                task: ctx.restoreRefs.get(inverseOp.task) || inverseOp.task,
+                dependsOn: ctx.restoreRefs.get(inverseOp.dependsOn) || inverseOp.dependsOn,
+            }
+            : inverseOp
+    ));
     /** @type {Record<string, number>} */
     const inverseExpected = {};
     for (const inverseOp of inverseOps) {
@@ -513,7 +796,9 @@ export function applyOps(model, ops, opts) {
     }
 
     const resolved = emptyResolved();
+    resolved.projects.insert = [...ctx.createdProjects].map(id => projectRow(/** @type {ApplyProject} */ (ctx.projects.get(id))));
     resolved.projects.update = [...ctx.changedProjects].map(id => projectRow(/** @type {ApplyProject} */ (ctx.projects.get(id))));
+    resolved.projects.delete = [...ctx.deletedProjects];
     resolved.milestones.upsert = [...ctx.milestoneRows.values()];
     resolved.settings = ctx.settingsPatch;
 
@@ -528,7 +813,9 @@ export function applyOps(model, ops, opts) {
         resolved,
         touched: { projects: [...ctx.touchedProjects], groups: [...ctx.touchedGroups] },
         versions,
-        created: /** @type {Record<string, string>} */ ({}),
+        created: Object.fromEntries([...ctx.refs]
+            .filter(([, entry]) => entry.id !== null && (ctx.projects.has(entry.id) || ctx.groups.has(entry.id)))
+            .map(([ref, entry]) => [ref, /** @type {string} */ (entry.id)])),
         inverse: { ops: inverseOps, expected: inverseExpected },
         warnings: ctx.warnings,
         errors: /** @type {ApplyError[]} */ ([]),

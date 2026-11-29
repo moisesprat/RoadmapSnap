@@ -35,6 +35,17 @@ const CASES = [
     withoutEdges: true,
   },
   {
+    name: 'task.update and milestone.set followed by task.delete of the same deliverable',
+    base: payloadWithChain,
+    ops: [
+      { op: 'task.update', id: P3, patch: { name: 'Gateway 2', tags: ['z'] } },
+      { op: 'milestone.set', task: P3, key: 'M2', date: '2026-09-01' },
+      { op: 'task.delete', id: P3 },
+    ],
+    expected: { [P3]: 2 },
+    withoutEdges: true,
+  },
+  {
     name: 'milestone.set to a new date, to a later date and to null',
     base: payload,
     ops: [

@@ -634,3 +634,48 @@ test('task.delete: a deliverable created in the same set can be deleted again wi
 test('task.delete: a missing id is NOT_FOUND', () => {
   assert.deepEqual(codes(run([{ op: 'task.delete', id: SIBLING }], { [SIBLING]: 1 })), ['NOT_FOUND']);
 });
+
+test('task.delete: an edge captured at one delete that names a deliverable deleted later is re-pointed at its restore ref', () => {
+  const m = payloadToModel(payloadWithChain());
+  const result = applyOps(m, [{ op: 'task.delete', id: P1 }, { op: 'task.delete', id: P2 }], {
+    newId: makeNewId(), expected: { [P1]: 3, [P2]: 5 },
+  });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(result.touched, { projects: [], groups: [] });
+  assert.deepEqual(result.inverse.ops.map((o) => [o.op, o.ref || o.task, o.name || o.dependsOn]), [
+    ['task.create', 'restore_2', 'Billing'],
+    ['task.create', 'restore_1', 'Portal'],
+    ['dependency.add', 'restore_1', P3],
+    ['dependency.add', 'restore_2', 'restore_1'],
+  ]);
+  assert.deepEqual(result.inverse.expected, {});
+});
+
+test('task.delete: edits made to a deliverable earlier in the set are covered by recreating it from its starting state', () => {
+  const m = payloadToModel(payloadWithChain());
+  const result = applyOps(m, [
+    { op: 'task.update', id: P3, patch: { name: 'Gateway 2' } },
+    { op: 'milestone.set', task: P3, key: 'M2', date: '2026-09-01' },
+    { op: 'task.delete', id: P3 },
+  ], { newId: makeNewId(), expected: { [P3]: 2 } });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(result.resolved.projects.update, []);
+  assert.deepEqual(result.resolved.projects.delete, [P3]);
+  const creates = result.inverse.ops.filter((o) => o.op === 'task.create');
+  assert.equal(creates.length, 1);
+  assert.equal(creates[0].name, 'Gateway');
+  assert.deepEqual(creates[0].milestones, { START: '2026-01-10', M1: '2026-03-10' });
+  assert.equal(result.inverse.ops.some((o) => o.op === 'task.update' || o.op === 'milestone.set'), false);
+});
+
+test('task.delete: a deliverable created and deleted in one set leaves no undo ops behind', () => {
+  const result = run([
+    { op: 'task.create', ref: 't1', name: 'Temp' },
+    { op: 'milestone.set', task: 't1', key: 'M1', date: '2026-05-05' },
+    { op: 'task.delete', id: uuid(500) },
+  ], {});
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(result.inverse, { ops: [], expected: {} });
+  assert.deepEqual(result.resolved.milestones.upsert, []);
+  assert.deepEqual(result.created, {});
+});
