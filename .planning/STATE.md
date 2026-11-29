@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 03
 current_phase_name: Change Engine, Manual Editing & Lite Import
 status: executing
-stopped_at: Completed 03-05-PLAN.md
-last_updated: "2026-11-29T15:32:53.311Z"
+stopped_at: Completed 03-06-PLAN.md
+last_updated: "2026-11-29T15:39:37.024Z"
 last_activity: 2026-11-29
 last_activity_desc: Phase 03 execution started
-state_head: 51fbe9ea912babbba5e6640bc9037496c4cd7b5d
+state_head: 2112077d569daa6d6be72a53b3804a3c6fe2f2d8
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 47
-  completed_plans: 33
+  completed_plans: 34
   percent: 29
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 03 (Change Engine, Manual Editing & Lite Import) — EXECUTING
-Plan: 6 of 19
+Plan: 7 of 19
 Status: Ready to execute
 Last activity: 2026-11-29 — Phase 03 execution started
 
@@ -90,6 +90,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 03 P03 | 12min | 2 tasks | 7 files |
 | Phase 03 P04 | 5 min | 2 tasks | 9 files |
 | Phase 03 P05 | 9 min | 2 tasks | 10 files |
+| Phase 03 P06 | 6 min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -168,6 +169,8 @@ Recent decisions affecting current work:
 - [Phase 03]: 03-05: loops are checked only for edges the set added and kept (not in the starting model), added one at a time so opIndex names the closing edge; findFirstLoop is the extra export, findLoop returns the loop only
 - [Phase 03]: 03-05: group.delete undo recreates the group under its starting-state name at its position at delete time and re-joins members; undo ops naming a deleted group are re-pointed at its restore ref and a needed group.create is hoisted
 - [Phase 03]: 03-05: settings.non_filterable_groups order carries no meaning; resolved.groups rows are { id, name, position } and update lists every surviving group whose name or position changed
+- [Phase 03]: 03-06: change-set writes delete first (edges, projects, groups) so a name freed in the same set can be reused; edge inserts use GREATEST(reducer position, stored max + 1)
+- [Phase 03]: 03-06: engine does not write legacy projects.group_name; 03-07 switches GET to loadSnapshot (group_id), 03-10 V15 drops the column
 
 ### Pending Todos
 
@@ -203,6 +206,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-29T15:32:53.212Z
-Stopped at: Completed 03-05-PLAN.md
+Last session: 2026-11-29T15:39:36.928Z
+Stopped at: Completed 03-06-PLAN.md
 Resume file: None
