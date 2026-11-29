@@ -15,6 +15,7 @@ import { useApi } from '../../hooks/useApi'
 import { useChangeSet } from '../../hooks/useChangeSet'
 import { useUndoToast } from '../../hooks/useUndoToast'
 import {
+  ADD_DELIVERABLE_ID,
   dialogShell,
   fieldInput,
   fieldLabel,
@@ -22,7 +23,9 @@ import {
   primaryButton,
   secondaryButton,
   textButton,
+  textDangerButton,
 } from '../layout/chromeClasses'
+import ConfirmDialog from './ConfirmDialog'
 import {
   buildChangeSet,
   dryRun,
@@ -63,6 +66,7 @@ interface PanelFormProps {
   onClose: () => void
   closeRequestRef: MutableRefObject<(() => void) | null>
   focusRef: MutableRefObject<(() => void) | null>
+  focusAddAfterCloseRef: MutableRefObject<boolean>
 }
 
 export default function DeliverablePanel({
@@ -77,6 +81,9 @@ export default function DeliverablePanel({
   const dialogRef = useRef<HTMLDialogElement>(null)
   const closeRequestRef = useRef<(() => void) | null>(null)
   const focusRef = useRef<(() => void) | null>(null)
+  // Set by a delete: the row that opened the panel is gone, so once the dialog has closed (and the platform has given
+  // focus back to nothing) focus goes to the header's Add deliverable button.
+  const focusAddAfterCloseRef = useRef(false)
   const titleId = useId()
 
   // Open and close the native dialog from the prop. The form mounts in the same commit, so its focus callback is
@@ -87,8 +94,12 @@ export default function DeliverablePanel({
     if (open) {
       if (!el.open) el.showModal()
       focusRef.current?.()
-    } else if (el.open) {
-      el.close()
+    } else {
+      if (el.open) el.close()
+      if (focusAddAfterCloseRef.current) {
+        focusAddAfterCloseRef.current = false
+        document.getElementById(ADD_DELIVERABLE_ID)?.focus()
+      }
     }
   }, [open])
 
@@ -126,6 +137,7 @@ export default function DeliverablePanel({
           onClose={onClose}
           closeRequestRef={closeRequestRef}
           focusRef={focusRef}
+          focusAddAfterCloseRef={focusAddAfterCloseRef}
         />
       )}
     </dialog>
@@ -142,6 +154,7 @@ function PanelForm({
   onClose,
   closeRequestRef,
   focusRef,
+  focusAddAfterCloseRef,
 }: PanelFormProps) {
   const isEdit = mode === 'edit'
   const ids = useId()
@@ -154,6 +167,9 @@ function PanelForm({
   const queryClient = useQueryClient()
   const changeSet = useChangeSet(workspaceId)
   const undoToast = useUndoToast()
+  // The delete is its own mutation, so a failed delete never reads as a failed save (and the other way round).
+  const deletion = useChangeSet(workspaceId)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
   const isPending = changeSet.isPending
   const [refreshing, setRefreshing] = useState(false)
   const [refreshFailed, setRefreshFailed] = useState(false)
@@ -308,6 +324,50 @@ function PanelForm({
     } finally {
       setRefreshing(false)
     }
+  }
+
+  // Edges the delete takes with it: this deliverable's own (inbound) plus every other deliverable's edge onto it.
+  const dependencyCount = snapshot.project
+    ? model.dependencies.filter((edge) => edge.taskId === snapshot.project?.id || edge.dependsOnId === snapshot.project?.id)
+        .length
+    : 0
+  const deleteBody = snapshot.project
+    ? `Delete ${snapshot.project.name}? Its milestones${
+        dependencyCount === 0 ? '' : ` and ${dependencyCount} ${dependencyCount === 1 ? 'dependency' : 'dependencies'}`
+      } are removed too. You can undo this for 10 seconds.`
+    : ''
+
+  // D-12, D-13: one task.delete with the loaded version. The API answers with the change set that restores the
+  // deliverable, its milestones and its edges; the toast offers it as Undo.
+  function confirmDelete() {
+    const target = snapshot.project
+    if (!target || deletion.isPending) return
+    deletion.mutate(
+      { ops: [{ op: 'task.delete', id: target.id }], expected: { [target.id]: target.version } },
+      {
+        onSuccess: (result) => {
+          undoToast.show({
+            message: `Deleted ${target.name}.`,
+            name: target.name,
+            workspaceId,
+            inverse: result.inverse,
+          })
+          focusAddAfterCloseRef.current = true
+          onClose()
+        },
+        onError: (error) => {
+          if (error instanceof ApiError && error.status === 403) queryClient.invalidateQueries({ queryKey: ['me'] })
+          // The loaded version is stale: refetch so the next time the panel opens it carries the current one.
+          if (error instanceof ApiError && error.status === 409) {
+            queryClient.invalidateQueries({ queryKey: ['workspace', workspaceId, 'projects'] })
+          }
+        },
+      },
+    )
+  }
+  function keepDeliverable() {
+    deletion.reset()
+    setConfirmingDelete(false)
   }
 
   const title = `${isEdit ? 'Edit' : 'Add'} ${nouns.singularLower}`
@@ -598,7 +658,18 @@ function PanelForm({
           </div>
         </div>
       ) : (
-        <div className="flex items-center justify-end gap-2 border-t border-border px-6 py-4">
+        <div className="flex items-center gap-2 border-t border-border px-6 py-4">
+          {isEdit && (
+            <button
+              type="button"
+              disabled={isPending || refreshing || blocked}
+              onClick={() => setConfirmingDelete(true)}
+              className={textDangerButton}
+            >
+              {`Delete ${nouns.singularLower}`}
+            </button>
+          )}
+          <div className="flex-1" />
           <button type="button" disabled={isPending} onClick={onClose} className={secondaryButton}>
             Discard changes
           </button>
@@ -611,6 +682,20 @@ function PanelForm({
             {submitLabel}
           </button>
         </div>
+      )}
+      {/* A native modal dialog is top-layer wherever it sits in the DOM; its buttons are type=button, so it never submits. */}
+      {confirmingDelete && snapshot.project && (
+        <ConfirmDialog
+          title={`Delete ${nouns.singularLower}`}
+          body={deleteBody}
+          safeLabel={`Keep ${nouns.singularLower}`}
+          confirmLabel={`Delete ${nouns.singularLower}`}
+          pendingLabel="Deleting…"
+          pending={deletion.isPending}
+          error={deletion.isError ? `Could not delete the ${nouns.singularLower}. Try again.` : undefined}
+          onConfirm={confirmDelete}
+          onCancel={keepDeliverable}
+        />
       )}
     </form>
   )

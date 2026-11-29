@@ -822,6 +822,8 @@ describe('DeliverablePanel delete (D-12, D-13)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Delete deliverable' })).toBeNull())
     expect(panelDialog(container)).toHaveAttribute('open')
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Typed edit')
+    // Escape on the confirm is not also Escape on the panel: no unsaved-changes bar replaces the footer.
+    expect(screen.queryByText('You have unsaved changes.')).toBeNull()
 
     openConfirm()
     fireEvent.click(confirmDialog())
@@ -912,6 +914,25 @@ describe('DeliverablePanel delete (D-12, D-13)', () => {
     fireEvent.click(within(confirmDialog()).getByRole('button', { name: 'Delete deliverable' }))
     await within(confirmDialog()).findByRole('alert')
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['me'] })
+  })
+
+  it('refetches the roadmap when the delete answers 409, so the next open carries the current version', async () => {
+    stubFetch(409, { message: 'Version mismatch', code: 'CONFLICT' })
+    const { client } = renderPanel('edit')
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    openConfirm()
+    fireEvent.click(within(confirmDialog()).getByRole('button', { name: 'Delete deliverable' }))
+    expect(await within(confirmDialog()).findByRole('alert')).toHaveTextContent('Could not delete the deliverable. Try again.')
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['workspace', WORKSPACE_ID, 'projects'] })
+  })
+
+  it('disables the footer Delete while a conflict banner blocks the panel', async () => {
+    stubRoutes({ post: () => ({ status: 409, body: { message: 'Version mismatch', code: 'CONFLICT' } }) })
+    renderPanel('edit')
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await screen.findByText('Someone else changed this deliverable. Refresh to see their version.')
+    expect(screen.getByRole('button', { name: 'Delete deliverable' })).toBeDisabled()
   })
 
   it('moves focus to the header Add deliverable button once the deleted row is gone', async () => {
