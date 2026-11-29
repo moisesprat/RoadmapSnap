@@ -17,6 +17,9 @@ COPY --from=manifests /packages ./packages
 RUN npm ci -w @roadmapsnap/api --omit=dev && npm cache clean --force
 
 COPY packages/api/src ./packages/api/src
+# The API runs core applyOps and validates imports against the Lite config schema.
+COPY packages/core/src ./packages/core/src
+COPY schema/config.schema.json ./schema/config.schema.json
 
 WORKDIR /app/packages/api
 
