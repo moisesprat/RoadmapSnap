@@ -1,7 +1,9 @@
 /**
  * RoadmapSnap core: API project rows to the Lite config shape (D-15).
  * The one place API data (ISO dates, snake_case columns) becomes the config every core function reads
- * (DD/MM/YYYY dates, camelCase keys). Pure: no DOM, no storage, no clock; today is passed in.
+ * (DD/MM/YYYY dates, camelCase keys). Group order comes from the groups table (payload.groups ordered by position) and
+ * the non-filterable groups from settings.non_filterable_groups, a list of group names (D-18).
+ * Pure: no DOM, no storage, no clock; today is passed in.
  * Never throws on missing or malformed input: absent fields are omitted or defaulted, malformed dates pass
  * through isoToLite unchanged so a bad value stays visible instead of vanishing.
  */
@@ -40,8 +42,14 @@ import { DEFAULT_ENTITY_LABELS, DEFAULT_DASHBOARD_TEXT } from './defaults.js';
  *   workflow_definition?: import('./workflow.js').WorkflowItem[] | null,
  *   entity_labels?: Record<string, string> | null,
  *   dashboard_text?: Record<string, string> | null,
- *   settings?: { start_month?: string, end_month?: string, group_order?: string[] } | null
+ *   settings?: { start_month?: string, end_month?: string, group_order?: string[], non_filterable_groups?: string[] } | null
  * }} ApiWorkspace
+ */
+
+/**
+ * One row of the groups table, as the payload lists it. group_order in the settings is the legacy home of the order and
+ * is read only when the payload carries no groups at all.
+ * @typedef {{ id?: string, name?: string, position?: number }} ApiGroup
  */
 
 /**
@@ -50,6 +58,14 @@ import { DEFAULT_ENTITY_LABELS, DEFAULT_DASHBOARD_TEXT } from './defaults.js';
  */
 function isNonEmptyString(value) {
     return typeof value === 'string' && value !== '';
+}
+
+/**
+ * @param {ApiGroup} group
+ * @returns {number}
+ */
+function positionOf(group) {
+    return typeof group.position === 'number' && Number.isFinite(group.position) ? group.position : 0;
 }
 
 /**
@@ -152,8 +168,10 @@ function convertProject(project, workflowKeys) {
 /**
  * Builds the Lite config from a GET /workspaces/:id/projects payload. Projects keep the API order. The
  * workspace workflow is used as is; an empty or missing one falls back to the default workflow so the page
- * can still render. The non-filterable group list has no database source and is never set (D-04).
- * @param {{ workspace?: ApiWorkspace | null, projects?: ApiProject[] | null } | null | undefined} payload
+ * can still render. GROUP_ORDER is the group names ordered by position when the payload has a groups array (an empty
+ * group adds nothing to the timeline), else the legacy settings.group_order. NON_FILTERABLE_GROUPS is set only when
+ * settings.non_filterable_groups is an array of strings.
+ * @param {{ workspace?: ApiWorkspace | null, projects?: ApiProject[] | null, groups?: ApiGroup[] | null } | null | undefined} payload
  * @param {{ today: string }} opts today as DD/MM/YYYY
  * @returns {import('./workflow.js').RoadmapConfig}
  */
@@ -168,6 +186,19 @@ export function apiToRoadmap(payload, { today }) {
         : normalizeWorkflow({});
     const workflowKeys = getMilestones(workflow).map(m => m.key);
 
+    /** @type {string[] | null} */
+    let groupOrder = null;
+    if (payload && Array.isArray(payload.groups)) {
+        groupOrder = payload.groups
+            .map((group, at) => ({ group, at }))
+            .filter(entry => entry.group && isNonEmptyString(entry.group.name))
+            .sort((a, b) => (positionOf(a.group) - positionOf(b.group)) || (a.at - b.at))
+            .map(entry => /** @type {string} */ (entry.group.name));
+    } else if (Array.isArray(settings.group_order)) {
+        groupOrder = [...settings.group_order];
+    }
+    const nonFilterable = settings.non_filterable_groups;
+
     /** @type {import('./workflow.js').RoadmapConfig} */
     const config = {
         TIMELINE: {
@@ -178,7 +209,8 @@ export function apiToRoadmap(payload, { today }) {
         ENTITY_LABELS: { ...DEFAULT_ENTITY_LABELS, ...(workspace.entity_labels || {}) },
         DASHBOARD_TEXT: { ...DEFAULT_DASHBOARD_TEXT, ...(workspace.dashboard_text || {}) },
         WORKFLOW: workflow,
-        ...(Array.isArray(settings.group_order) ? { GROUP_ORDER: [...settings.group_order] } : {}),
+        ...(groupOrder ? { GROUP_ORDER: groupOrder } : {}),
+        ...(Array.isArray(nonFilterable) && nonFilterable.every(name => typeof name === 'string') ? { NON_FILTERABLE_GROUPS: [...nonFilterable] } : {}),
         DELIVERABLES: projects.map(project => convertProject(project, workflowKeys)),
     };
     return config;
