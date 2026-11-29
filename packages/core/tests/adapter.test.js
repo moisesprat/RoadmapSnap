@@ -83,16 +83,18 @@ test('apiToRoadmap: projects keep API order', () => {
 });
 
 // --- settings, labels, workflow ---
-test('apiToRoadmap: settings start_month, end_month and group_order become TIMELINE and GROUP_ORDER', () => {
-  const out = apiToRoadmap(api([project()], { start_month: '01/2025', end_month: '06/2026', group_order: ['B', 'A'] }), { today: TODAY });
+test('apiToRoadmap: settings start_month and end_month become TIMELINE, groups become GROUP_ORDER', () => {
+  const payload = { ...api([project()], { start_month: '01/2025', end_month: '06/2026' }), groups: [{ name: 'B', position: 0 }, { name: 'A', position: 1 }] };
+  const out = apiToRoadmap(payload, { today: TODAY });
   assert.deepEqual(out.TIMELINE, { TODAY, START_MONTH: '01/2025', END_MONTH: '06/2026' });
   assert.deepEqual(out.GROUP_ORDER, ['B', 'A']);
   assert.equal('NON_FILTERABLE_GROUPS' in out, false);
 });
 
-test('apiToRoadmap: no GROUP_ORDER key unless settings.group_order is an array', () => {
+test('apiToRoadmap: no GROUP_ORDER key without payload.groups, and settings.group_order is ignored (D-18)', () => {
   assert.equal('GROUP_ORDER' in apiToRoadmap(api([project()]), { today: TODAY }), false);
-  assert.equal('GROUP_ORDER' in apiToRoadmap(api([project()], { group_order: 'x' }), { today: TODAY }), false);
+  assert.equal('GROUP_ORDER' in apiToRoadmap(api([project()], { group_order: ['B', 'A'] }), { today: TODAY }), false);
+  assert.equal('GROUP_ORDER' in apiToRoadmap({ ...api([project()]), groups: null }, { today: TODAY }), false);
 });
 
 test('apiToRoadmap: entity_labels and dashboard_text merge over the config_base defaults', () => {
@@ -164,8 +166,71 @@ function withoutEmptyDates(config) {
   return copy;
 }
 
+// GROUP_ORDER is the one key that differs: the groups table always lists every group, so the round trip returns the
+// effective order (listed groups first, then the rest) and not the possibly partial or absent list the fixture had.
+// The 'GROUP_ORDER orders groups exactly as Lite renders them' test below proves the two render alike.
+function withoutGroupOrder(config) {
+  const { GROUP_ORDER: _ignored, ...rest } = config;
+  return rest;
+}
+
 test('round trip: apiToRoadmap(roadmapToApi(complexConfig)) equals complexConfig (empty dates become absent)', () => {
-  assert.deepEqual(apiToRoadmap(roadmapToApi(complexConfig), { today: TODAY }), withoutEmptyDates(complexConfig));
+  const out = apiToRoadmap(roadmapToApi(complexConfig), { today: TODAY });
+  assert.deepEqual(withoutGroupOrder(out), withoutGroupOrder(withoutEmptyDates(complexConfig)));
+  assert.deepEqual(out.GROUP_ORDER.slice(0, complexConfig.GROUP_ORDER.length), complexConfig.GROUP_ORDER);
+});
+
+test('roadmapToApi emits the GET snapshot shape: groups with ids and versions, group_id, task_id, no settings.group_order', () => {
+  const payload = roadmapToApi(complexConfig);
+  assert.equal('group_order' in payload.workspace.settings, false);
+  assert.deepEqual(payload.groups.map((g) => [g.name, g.position, g.version]), [['Platform', 0, 1], ['Apps', 1, 1], ['Data', 2, 1], ['Ops', 3, 1]]);
+  assert.equal(new Set(payload.groups.map((g) => g.id)).size, payload.groups.length);
+  const byName = new Map(payload.groups.map((g) => [g.name, g.id]));
+  for (const project of payload.projects) {
+    assert.equal(project.version, 1);
+    assert.equal(project.group_id, project.group_name === null ? null : byName.get(project.group_name));
+  }
+  const ids = new Map(payload.projects.map((p) => [p.name, p.id]));
+  const dependencies = payload.projects.flatMap((p) => p.dependencies);
+  assert.ok(dependencies.length > 0);
+  for (const dep of dependencies) assert.equal(dep.task_id, ids.get(dep.task));
+});
+
+test('roadmapToApi carries NON_FILTERABLE_GROUPS into settings.non_filterable_groups', () => {
+  const config = { ...complexConfig, NON_FILTERABLE_GROUPS: ['Data'] };
+  assert.deepEqual(roadmapToApi(config).workspace.settings.non_filterable_groups, ['Data']);
+  assert.equal('non_filterable_groups' in roadmapToApi(complexConfig).workspace.settings, false);
+  assert.deepEqual(canonicalRoadmap(config).NON_FILTERABLE_GROUPS, ['Data']);
+});
+
+// Lite orders the group sections with core orderGroupNames: GROUP_ORDER first, then the rest alphabetically
+// (localeCompare with a GROUP_ORDER, plain code-unit order without one). canonicalRoadmap(...).GROUP_ORDER must
+// reproduce that order so the SaaS page, which renders from the groups table, matches Lite.
+function renderedGroupOrder(config) {
+  const roadmap = buildRoadmapModel({ config, state: structuredClone({ ...DEFAULT_VIEW_STATE }), today: config.TIMELINE.TODAY, theme: 'light' });
+  return buildTimelineModel(roadmap).sections.filter((s) => s.kind === 'group').map((s) => s.name);
+}
+
+test('canonicalRoadmap(fixture).GROUP_ORDER orders groups exactly as Lite renders them', () => {
+  for (const config of [minimalConfig, complexConfig]) {
+    const canonical = canonicalRoadmap(config);
+    const lite = renderedGroupOrder(config);
+    assert.deepEqual(canonical.GROUP_ORDER.filter((name) => lite.includes(name)), lite);
+    assert.deepEqual(renderedGroupOrder(canonical), lite);
+  }
+  // Ops is used by deliverables but missing from the fixture's GROUP_ORDER, so it follows the listed groups.
+  assert.deepEqual(canonicalRoadmap(complexConfig).GROUP_ORDER, ['Platform', 'Apps', 'Data', 'Ops']);
+});
+
+test('canonicalRoadmap: groups outside GROUP_ORDER follow it, a config without GROUP_ORDER sorts plainly', () => {
+  const grouped = (name, group) => ({ ...minimalConfig.DELIVERABLES[0], name, group });
+  const base = { ...minimalConfig, DELIVERABLES: [grouped('a', 'b'), grouped('c', 'Z'), grouped('d', 'a'), grouped('e', 'C')] };
+  const plain = canonicalRoadmap(base);
+  assert.deepEqual(plain.GROUP_ORDER, ['C', 'Z', 'a', 'b']);
+  assert.deepEqual(renderedGroupOrder(plain), renderedGroupOrder(base));
+  const ordered = canonicalRoadmap({ ...base, GROUP_ORDER: ['b'] });
+  assert.equal(ordered.GROUP_ORDER[0], 'b');
+  assert.deepEqual(renderedGroupOrder(ordered), renderedGroupOrder({ ...base, GROUP_ORDER: ['b'] }));
 });
 
 test('round trip: canonicalRoadmap is idempotent for minimalConfig and complexConfig', () => {
@@ -190,14 +255,9 @@ test('apiToRoadmap: GROUP_ORDER comes from payload.groups ordered by position', 
   assert.deepEqual(apiToRoadmap(reversed, { today: TODAY }).GROUP_ORDER, ['B', 'A', 'C']);
 });
 
-test('apiToRoadmap: payload.groups wins over the legacy settings.group_order', () => {
+test('apiToRoadmap: a stored settings.group_order never overrides payload.groups', () => {
   const payload = { ...api([project()], { group_order: ['X', 'Y'] }), groups: [{ name: 'B', position: 0 }, { name: 'A', position: 1 }] };
   assert.deepEqual(apiToRoadmap(payload, { today: TODAY }).GROUP_ORDER, ['B', 'A']);
-});
-
-test('apiToRoadmap: without payload.groups the legacy settings.group_order path still works', () => {
-  const out = apiToRoadmap(api([project()], { group_order: ['B', 'A'] }), { today: TODAY });
-  assert.deepEqual(out.GROUP_ORDER, ['B', 'A']);
 });
 
 test('apiToRoadmap: an empty groups array gives an empty GROUP_ORDER (alphabetical sections)', () => {

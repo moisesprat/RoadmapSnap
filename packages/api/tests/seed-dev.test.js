@@ -27,6 +27,7 @@ const EXPECTED = {
   organizations: 2,
   workspaces: 2,
   projects: 14,
+  groups: 4,
   milestones: 82,
   dependencies: 4,
 };
@@ -119,11 +120,8 @@ describe('seedDev data', () => {
     assert.equal(a.milestones, 70);
     assert.equal(a.dependencies, 3);
     assert.equal(a.workflow_definition.length, 15);
-    assert.deepEqual(a.settings, {
-      start_month: '05/2025',
-      end_month: '07/2026',
-      group_order: ['Team A', 'Team B'],
-    });
+    assert.deepEqual(a.settings, { start_month: '05/2025', end_month: '07/2026' });
+    assert.equal('group_order' in a.settings, false, 'group order lives in groups rows, not settings');
 
     const wsB = await client.query(
       `SELECT w.slug,
@@ -136,6 +134,31 @@ describe('seedDev data', () => {
     assert.equal(wsB.rows[0].slug, 'launch-plan');
     assert.equal(wsB.rows[0].projects, 4);
     assert.equal(wsB.rows[0].dependencies, 1);
+  });
+
+  it('creates groups rows with positions and sets group_id on every grouped project', async () => {
+    const groups = await client.query(
+      `SELECT o.slug, g.name, g.position
+         FROM groups g JOIN workspaces w ON w.id = g.workspace_id JOIN organizations o ON o.id = w.org_id
+        ORDER BY o.slug, g.position`
+    );
+    assert.deepEqual(
+      groups.rows.map((g) => `${g.slug}:${g.position}:${g.name}`),
+      ['dev-org-a:0:Team A', 'dev-org-a:1:Team B', 'dev-org-b:0:Alpha', 'dev-org-b:1:Beta']
+    );
+    const ungrouped = await client.query('SELECT count(*)::int AS n FROM projects WHERE group_id IS NULL');
+    assert.equal(ungrouped.rows[0].n, 0);
+    const mismatched = await client.query(
+      `SELECT count(*)::int AS n FROM projects p JOIN groups g ON g.id = p.group_id
+        WHERE g.workspace_id <> p.workspace_id`
+    );
+    assert.equal(mismatched.rows[0].n, 0);
+    const team = await client.query(
+      `SELECT g.name, count(*)::int AS n FROM projects p JOIN groups g ON g.id = p.group_id
+        WHERE p.workspace_id = $1 GROUP BY g.name ORDER BY g.name`,
+      [result.orgA.workspaceId]
+    );
+    assert.deepEqual(team.rows, [{ name: 'Team A', n: 4 }, { name: 'Team B', n: 6 }]);
   });
 
   it('stores milestone dates as ISO dates and flags the at-risk deliverables', async () => {
@@ -191,6 +214,15 @@ describe('seed data through the real API as roadmapsnap_app', () => {
     const res = await get(`/api/v1/workspaces/${result.orgA.workspaceId}/projects`);
     assert.equal(res.statusCode, 200);
     assert.equal(res.json().projects.length, 10);
+  });
+
+  it('serves the groups table as the read shape: groups in position order and group_name from the join', async () => {
+    const res = await get(`/api/v1/workspaces/${result.orgA.workspaceId}/projects`);
+    const body = res.json();
+    assert.deepEqual(body.groups.map((g) => [g.name, g.position]), [['Team A', 0], ['Team B', 1]]);
+    const one = body.projects.find((p) => p.name === 'Deliverable 1');
+    assert.equal(one.group_name, 'Team A');
+    assert.equal(one.group_id, body.groups[0].id);
   });
 
   it('returns 404 for Demo Org B workspace id', async () => {

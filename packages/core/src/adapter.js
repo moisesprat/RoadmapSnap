@@ -42,13 +42,12 @@ import { DEFAULT_ENTITY_LABELS, DEFAULT_DASHBOARD_TEXT } from './defaults.js';
  *   workflow_definition?: import('./workflow.js').WorkflowItem[] | null,
  *   entity_labels?: Record<string, string> | null,
  *   dashboard_text?: Record<string, string> | null,
- *   settings?: { start_month?: string, end_month?: string, group_order?: string[], non_filterable_groups?: string[] } | null
+ *   settings?: { start_month?: string, end_month?: string, non_filterable_groups?: string[] } | null
  * }} ApiWorkspace
  */
 
 /**
- * One row of the groups table, as the payload lists it. group_order in the settings is the legacy home of the order and
- * is read only when the payload carries no groups at all.
+ * One row of the groups table, as the payload lists it. The groups table is the only home of the group order.
  * @typedef {{ id?: string, name?: string, position?: number }} ApiGroup
  */
 
@@ -169,7 +168,7 @@ function convertProject(project, workflowKeys) {
  * Builds the Lite config from a GET /workspaces/:id/projects payload. Projects keep the API order. The
  * workspace workflow is used as is; an empty or missing one falls back to the default workflow so the page
  * can still render. GROUP_ORDER is the group names ordered by position when the payload has a groups array (an empty
- * group adds nothing to the timeline), else the legacy settings.group_order. NON_FILTERABLE_GROUPS is set only when
+ * group adds nothing to the timeline); a payload without groups yields no GROUP_ORDER. NON_FILTERABLE_GROUPS is set only when
  * settings.non_filterable_groups is an array of strings.
  * @param {{ workspace?: ApiWorkspace | null, projects?: ApiProject[] | null, groups?: ApiGroup[] | null } | null | undefined} payload
  * @param {{ today: string }} opts today as DD/MM/YYYY
@@ -194,8 +193,6 @@ export function apiToRoadmap(payload, { today }) {
             .filter(entry => entry.group && isNonEmptyString(entry.group.name))
             .sort((a, b) => (positionOf(a.group) - positionOf(b.group)) || (a.at - b.at))
             .map(entry => /** @type {string} */ (entry.group.name));
-    } else if (Array.isArray(settings.group_order)) {
-        groupOrder = [...settings.group_order];
     }
     const nonFilterable = settings.non_filterable_groups;
 
