@@ -146,7 +146,7 @@ describe('the rendered page', () => {
         </QueryClientProvider>
       </Auth0TestProvider>,
     )
-    await screen.findByRole('button', { name: 'Manage projects' })
+    await screen.findByRole('button', { name: 'Account menu' })
     const lite = await vi.waitFor(() => {
       const el = container.querySelector('.lite-area')
       if (!el) throw new Error('lite area not rendered yet')

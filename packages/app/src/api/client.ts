@@ -70,9 +70,6 @@ export interface Workspace {
   settings: Record<string, unknown>
 }
 
-/** A project without its milestones: what the project dialogs read, whichever date format the milestones use. */
-export type ProjectRow = Omit<Project, 'milestones'>
-
 /**
  * A project row as GET /workspaces/:id/projects sends it: milestones are ISO dates (or null), group_id points at the
  * groups table (null means no group) and version is the optimistic-concurrency token a change set must echo (D-10).
@@ -134,16 +131,6 @@ export interface CurrentUser {
   role: 'viewer' | 'editor' | 'admin' | null
   orgId: string | null
   orgs: OrgMembership[]
-}
-
-export interface CreateProjectBody {
-  name: string
-  group_name?: string | null
-  at_risk?: boolean
-  descoped?: boolean
-  show_in_timeline?: boolean
-  tags?: string[]
-  external_link?: string | null
 }
 
 /**
@@ -245,18 +232,6 @@ export class ApiClient {
   /** The single roadmap write path: one atomic change set (D-03), checked against the loaded versions (D-10). */
   postChangeSet(workspaceId: string, body: ChangeSetBody): Promise<ChangeSetResult> {
     return this.request('POST', `/api/v1/workspaces/${workspaceId}/changesets`, body)
-  }
-
-  createProject(workspaceId: string, body: CreateProjectBody): Promise<{ project: Project }> {
-    return this.request('POST', `/api/v1/workspaces/${workspaceId}/projects`, body)
-  }
-
-  updateProject(projectId: string, body: Partial<CreateProjectBody>): Promise<{ project: Project }> {
-    return this.request('PATCH', `/api/v1/projects/${projectId}`, body)
-  }
-
-  deleteProject(projectId: string): Promise<void> {
-    return this.request('DELETE', `/api/v1/projects/${projectId}`)
   }
 }
 
