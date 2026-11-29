@@ -8,6 +8,9 @@ import {
   createUser,
   createOrg,
   addMember,
+  createGroup,
+  createProject,
+  createDependency,
   cleanup,
   closePools,
 } from './helpers/db.js';
@@ -150,6 +153,47 @@ test('GET /api/v1/workspaces/:id/projects returns workspace + empty projects arr
   assert.equal(body.workspace.id, createdWorkspaceId);
   assert.ok(Array.isArray(body.projects));
   assert.equal(body.projects.length, 0);
+  assert.deepEqual(body.groups, []);
+});
+
+test('GET /api/v1/workspaces/:id/projects returns the snapshot shape: groups, versions, task_id in position order', async () => {
+  const group = await createGroup(testOrgId, createdWorkspaceId, { name: 'Platform', position: 0 });
+  const blockerA = await createProject(testOrgId, createdWorkspaceId, { name: 'Blocker A' });
+  const blockerB = await createProject(testOrgId, createdWorkspaceId, { name: 'Blocker B' });
+  const blocked = await createProject(testOrgId, createdWorkspaceId, { name: 'Blocked', groupId: group.id });
+  // Inserted out of position order: the payload must follow position, not insertion.
+  await createDependency(testOrgId, blockerB.id, blocked.id, { position: 1 });
+  await createDependency(testOrgId, blockerA.id, blocked.id, { position: 0 });
+
+  const res = await app.inject({
+    method: 'GET',
+    url: `/api/v1/workspaces/${createdWorkspaceId}/projects`,
+    headers: await authHeaders(adminSub, adminEmail, testOrgId),
+  });
+  assert.equal(res.statusCode, 200);
+  const body = res.json();
+  assert.deepEqual(body.groups, [{ id: group.id, name: 'Platform', position: 0, version: 1 }]);
+  const row = body.projects.find((p) => p.id === blocked.id);
+  assert.equal(row.group_id, group.id);
+  assert.equal(row.group_name, 'Platform');
+  assert.equal(row.version, 1);
+  assert.deepEqual(row.dependencies, [
+    { task: 'Blocker A', task_id: blockerA.id },
+    { task: 'Blocker B', task_id: blockerB.id },
+  ]);
+  for (const project of body.projects) {
+    assert.ok(project.id && 'group_id' in project && 'group_name' in project && Number.isInteger(project.version));
+  }
+});
+
+test('GET /api/v1/workspaces/:id/projects for an unknown workspace returns 404 Workspace not found', async () => {
+  const res = await app.inject({
+    method: 'GET',
+    url: '/api/v1/workspaces/00000000-0000-4000-8000-0000000000aa/projects',
+    headers: await authHeaders(adminSub, adminEmail, testOrgId),
+  });
+  assert.equal(res.statusCode, 404);
+  assert.equal(res.json().message, 'Workspace not found');
 });
 
 test('Viewer role cannot POST /api/v1/workspaces (returns 403)', async () => {

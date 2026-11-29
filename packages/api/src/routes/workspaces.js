@@ -4,6 +4,8 @@
  * (viewer for reads, editor for create/update, admin for delete).
  */
 
+import { loadSnapshot } from '../services/changeEngine.js';
+
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 function workspaceRowToJson(row) {
@@ -262,7 +264,7 @@ export default async function workspacesRoutes(fastify) {
     return reply.status(204).send();
   });
 
-  // GET /workspaces/:workspaceId/projects — workspace + projects in Lite CONFIG shape
+  // GET /workspaces/:workspaceId/projects — the change engine snapshot: workspace, groups, projects
   fastify.get('/workspaces/:workspaceId/projects', {
     preHandler: [...commonPreHandler, fastify.requireRole('viewer')],
     schema: {
@@ -273,77 +275,13 @@ export default async function workspacesRoutes(fastify) {
       },
     },
   }, async (request, reply) => {
-    const client = request.dbClient;
-    const wsResult = await client.query(
-      `SELECT id, name, slug, workflow_definition, entity_labels, dashboard_text, settings
-       FROM workspaces WHERE id = $1`,
-      [request.params.workspaceId]
-    );
-    if (wsResult.rowCount === 0) {
+    const snapshot = await loadSnapshot(request.dbClient, request.params.workspaceId);
+    if (snapshot === null) {
       return reply.status(404).send({
         error: 'Not Found',
         message: 'Workspace not found',
       });
     }
-    const workspace = wsResult.rows[0];
-    const workspacePayload = {
-      id: workspace.id,
-      name: workspace.name,
-      workflow_definition: workspace.workflow_definition ?? [],
-      entity_labels: workspace.entity_labels ?? {},
-      dashboard_text: workspace.dashboard_text ?? {},
-      settings: workspace.settings ?? {},
-    };
-    const projResult = await client.query(
-      `SELECT p.id, p.name, p.group_name, p.at_risk, p.descoped, p.show_in_timeline, p.tags, p.external_link, p.display_order,
-              m.milestone_key, m.planned_date
-       FROM projects p
-       LEFT JOIN milestones m ON m.project_id = p.id
-       WHERE p.workspace_id = $1
-       ORDER BY p.display_order, p.name, m.milestone_key`,
-      [request.params.workspaceId]
-    );
-    const depResult = await client.query(
-      `SELECT d.to_project_id, p_from.name AS from_name, d.from_milestone_key, d.to_milestone_key
-       FROM dependencies d
-       JOIN projects p_from ON p_from.id = d.from_project_id
-       WHERE d.to_project_id IN (SELECT id FROM projects WHERE workspace_id = $1)`,
-      [request.params.workspaceId]
-    );
-    const inboundByProject = new Map();
-    for (const row of depResult.rows) {
-      if (!inboundByProject.has(row.to_project_id)) inboundByProject.set(row.to_project_id, []);
-      const dep = { task: row.from_name };
-      if (row.from_milestone_key != null) dep.from = row.from_milestone_key;
-      if (row.to_milestone_key != null) dep.to = row.to_milestone_key;
-      inboundByProject.get(row.to_project_id).push(dep);
-    }
-    const byProject = new Map();
-    for (const r of projResult.rows) {
-      if (!byProject.has(r.id)) {
-        byProject.set(r.id, {
-          id: r.id,
-          name: r.name,
-          group_name: r.group_name ?? null,
-          at_risk: r.at_risk ?? false,
-          descoped: r.descoped ?? false,
-          show_in_timeline: r.show_in_timeline ?? true,
-          tags: r.tags ?? [],
-          external_link: r.external_link ?? null,
-          display_order: r.display_order ?? 0,
-          milestones: {},
-          dependencies: inboundByProject.get(r.id) ?? [],
-        });
-      }
-      const proj = byProject.get(r.id);
-      if (r.milestone_key != null) {
-        proj.milestones[r.milestone_key] = r.planned_date ?? null;
-      }
-    }
-    const projectsList = Array.from(byProject.values());
-    return {
-      workspace: workspacePayload,
-      projects: projectsList,
-    };
+    return snapshot;
   });
 }

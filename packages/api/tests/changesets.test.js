@@ -9,7 +9,7 @@ import { before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { initTestAuth, signToken, bearer } from './helpers/auth.js';
 import Ajv from 'ajv';
-import { OP_TYPES, OPS_JSON_SCHEMA, validateOps } from '@roadmapsnap/core';
+import { OP_TYPES, OPS_JSON_SCHEMA, validateOps, formatCycleMessage } from '@roadmapsnap/core';
 import {
   requireDbEnv,
   adminPool,
@@ -475,6 +475,296 @@ test('EDIT-08: the role is read per request, so a member demoted to viewer gets 
     // Removed by the after() cleanup: the user has audit rows, which go with the org first.
     fx.extraUserIds.push(demoted.id);
   }
+});
+
+// --- 03-07: groups, dependencies, cycles and delete undo through the real route and the GET --------
+
+async function snapshot(workspaceId, who = editor) {
+  const res = await app.inject({
+    method: 'GET',
+    url: `/api/v1/workspaces/${workspaceId}/projects`,
+    headers: await headers(who),
+  });
+  assert.equal(res.statusCode, 200, res.body);
+  return res.json();
+}
+
+async function groupRows(workspaceId) {
+  const res = await adminPool().query(
+    'SELECT id, name, position, version FROM groups WHERE workspace_id = $1 ORDER BY position',
+    [workspaceId]
+  );
+  return res.rows;
+}
+
+async function edgeRows(projectId) {
+  const res = await adminPool().query(
+    'SELECT from_project_id, to_project_id FROM dependencies WHERE from_project_id = $1 OR to_project_id = $1',
+    [projectId]
+  );
+  return res.rows;
+}
+
+test('GET snapshot: groups [{ id, name, position, version }], projects with group_id, group_name, version and task_id', async () => {
+  const ws = await newWorkspace();
+  const group = await createGroup(fx.org.id, ws.id, { name: uniq('snap-grp'), position: 0 });
+  const blocker = await createProject(fx.org.id, ws.id, { name: uniq('snap-blocker') });
+  const blocked = await createProject(fx.org.id, ws.id, { name: uniq('snap-blocked'), groupId: group.id });
+  await createDependency(fx.org.id, blocker.id, blocked.id);
+
+  const body = await snapshot(ws.id);
+  assert.equal(body.workspace.id, ws.id);
+  assert.deepEqual(body.groups, [{ id: group.id, name: group.name, position: 0, version: 1 }]);
+  const row = body.projects.find((p) => p.id === blocked.id);
+  assert.equal(row.group_id, group.id);
+  assert.equal(row.group_name, group.name);
+  assert.equal(row.version, 1);
+  assert.deepEqual(row.dependencies, [{ task: blocker.name, task_id: blocker.id }]);
+  const free = body.projects.find((p) => p.id === blocker.id);
+  assert.equal(free.group_id, null);
+  assert.equal(free.group_name, null);
+  assert.deepEqual(free.dependencies, []);
+});
+
+test('group.create (ref) plus task.update { group } in one set: GET shows the group at position 0 and the member', async () => {
+  const ws = await newWorkspace();
+  const project = await createProject(fx.org.id, ws.id, { name: uniq('member') });
+  const name = uniq('new-grp');
+  const res = await post(editor, {
+    ops: [
+      { op: 'group.create', ref: 'g1', name },
+      { op: 'task.update', id: project.id, patch: { group: 'g1' } },
+    ],
+    expected: { [project.id]: 1 },
+  }, ws.id);
+  assert.equal(res.statusCode, 200, res.body);
+  const groupId = res.json().created.g1;
+  assert.match(groupId, UUID);
+
+  const body = await snapshot(ws.id);
+  assert.deepEqual(body.groups, [{ id: groupId, name, position: 0, version: 1 }]);
+  const row = body.projects.find((p) => p.id === project.id);
+  assert.equal(row.group_id, groupId);
+  assert.equal(row.group_name, name);
+  assert.equal(row.version, 2);
+});
+
+test('group.rename: the GET shows the new name on the group and on its members', async () => {
+  const ws = await newWorkspace();
+  const group = await createGroup(fx.org.id, ws.id, { name: uniq('before'), position: 0 });
+  const project = await createProject(fx.org.id, ws.id, { name: uniq('renamed-member'), groupId: group.id });
+  const name = uniq('after');
+  const res = await post(editor, {
+    ops: [{ op: 'group.rename', id: group.id, name }],
+    expected: { [group.id]: 1 },
+  }, ws.id);
+  assert.equal(res.statusCode, 200, res.body);
+  const body = await snapshot(ws.id);
+  assert.equal(body.groups[0].name, name);
+  assert.equal(body.groups[0].version, 2);
+  assert.equal(body.projects.find((p) => p.id === project.id).group_name, name);
+});
+
+test('group.move with three groups keeps positions 0..2', async () => {
+  const ws = await newWorkspace();
+  const a = await createGroup(fx.org.id, ws.id, { name: uniq('mv-a'), position: 0 });
+  const b = await createGroup(fx.org.id, ws.id, { name: uniq('mv-b'), position: 1 });
+  const c = await createGroup(fx.org.id, ws.id, { name: uniq('mv-c'), position: 2 });
+  const res = await post(editor, {
+    ops: [{ op: 'group.move', id: a.id, toIndex: 2 }],
+    expected: { [a.id]: 1 },
+  }, ws.id);
+  assert.equal(res.statusCode, 200, res.body);
+  const body = await snapshot(ws.id);
+  assert.deepEqual(body.groups.map((g) => g.id), [b.id, c.id, a.id]);
+  assert.deepEqual(body.groups.map((g) => g.position), [0, 1, 2]);
+});
+
+test('group.delete of a non-empty group: members get group_id NULL and a version bump (D-14, D-15); its inverse restores group and memberships', async () => {
+  const ws = await newWorkspace();
+  const group = await createGroup(fx.org.id, ws.id, { name: uniq('doomed'), position: 0 });
+  const p1 = await createProject(fx.org.id, ws.id, { name: uniq('doomed-1'), groupId: group.id });
+  const p2 = await createProject(fx.org.id, ws.id, { name: uniq('doomed-2'), groupId: group.id });
+
+  const del = await post(editor, {
+    ops: [{ op: 'group.delete', id: group.id }],
+    expected: { [group.id]: 1 },
+  }, ws.id);
+  assert.equal(del.statusCode, 200, del.body);
+  const after = await snapshot(ws.id);
+  assert.deepEqual(after.groups, []);
+  for (const p of [p1, p2]) {
+    const row = after.projects.find((x) => x.id === p.id);
+    assert.equal(row.group_id, null);
+    assert.equal(row.group_name, null);
+    assert.equal(row.version, 2);
+  }
+
+  const undo = await post(editor, del.json().inverse, ws.id);
+  assert.equal(undo.statusCode, 200, undo.body);
+  const restored = await snapshot(ws.id);
+  assert.equal(restored.groups.length, 1);
+  assert.equal(restored.groups[0].name, group.name);
+  assert.equal(restored.groups[0].position, 0);
+  for (const p of [p1, p2]) {
+    const row = restored.projects.find((x) => x.id === p.id);
+    assert.equal(row.group_id, restored.groups[0].id);
+    assert.equal(row.group_name, group.name);
+  }
+});
+
+test('dependency.add: the GET lists the edge with task_id', async () => {
+  const ws = await newWorkspace();
+  const a = await createProject(fx.org.id, ws.id, { name: uniq('dep-a') });
+  const b = await createProject(fx.org.id, ws.id, { name: uniq('dep-b') });
+  const res = await post(editor, {
+    ops: [{ op: 'dependency.add', task: a.id, dependsOn: b.id }],
+    expected: { [a.id]: 1 },
+  }, ws.id);
+  assert.equal(res.statusCode, 200, res.body);
+  const body = await snapshot(ws.id);
+  assert.deepEqual(body.projects.find((p) => p.id === a.id).dependencies, [{ task: b.name, task_id: b.id }]);
+  assert.deepEqual(body.projects.find((p) => p.id === b.id).dependencies, []);
+});
+
+test('D-09: an edge that closes a loop answers 422 CYCLE with the shared core message and writes nothing', async () => {
+  const ws = await newWorkspace();
+  const a = await createProject(fx.org.id, ws.id, { name: uniq('loop-a') });
+  const b = await createProject(fx.org.id, ws.id, { name: uniq('loop-b') });
+  await createDependency(fx.org.id, b.id, a.id);
+
+  const res = await post(editor, {
+    ops: [{ op: 'dependency.add', task: b.id, dependsOn: a.id }],
+    expected: { [b.id]: 1 },
+  }, ws.id);
+  assert.equal(res.statusCode, 422, res.body);
+  const body = res.json();
+  assert.equal(body.code, 'CYCLE');
+  assert.match(body.message, /^Would create a loop: /);
+  assert.ok(Array.isArray(body.errors[0].loop) && body.errors[0].loop.length >= 2);
+  assert.equal(body.message, formatCycleMessage(body.errors[0].loop));
+  assert.ok(body.message.includes(a.name) && body.message.includes(b.name));
+  assert.equal((await edgeRows(b.id)).length, 1);
+  assert.equal((await projectRow(b.id)).version, 1);
+});
+
+test('D-13: task.delete of a deliverable with an inbound and an outbound edge; its inverse restores both edges, milestones and fields', async () => {
+  const ws = await newWorkspace();
+  const blocker = await createProject(fx.org.id, ws.id, { name: uniq('undo-blocker') });
+  const target = await createProject(fx.org.id, ws.id, { name: uniq('undo-target') });
+  const blocked = await createProject(fx.org.id, ws.id, { name: uniq('undo-blocked') });
+  await createMilestone(fx.org.id, target.id, 'START', '2026-02-01');
+  await createDependency(fx.org.id, blocker.id, target.id);
+  await createDependency(fx.org.id, target.id, blocked.id);
+
+  const del = await post(editor, {
+    ops: [{ op: 'task.delete', id: target.id }],
+    expected: { [target.id]: 1 },
+  }, ws.id);
+  assert.equal(del.statusCode, 200, del.body);
+  assert.equal((await edgeRows(blocker.id)).length, 0);
+  assert.equal((await edgeRows(blocked.id)).length, 0);
+
+  const undo = await post(editor, del.json().inverse, ws.id);
+  assert.equal(undo.statusCode, 200, undo.body);
+  const restoredId = Object.values(undo.json().created)[0];
+  assert.match(restoredId, UUID);
+  assert.notEqual(restoredId, target.id);
+  const inbound = await adminPool().query(
+    'SELECT 1 FROM dependencies WHERE from_project_id = $1 AND to_project_id = $2',
+    [blocker.id, restoredId]
+  );
+  const outbound = await adminPool().query(
+    'SELECT 1 FROM dependencies WHERE from_project_id = $1 AND to_project_id = $2',
+    [restoredId, blocked.id]
+  );
+  assert.equal(inbound.rowCount, 1);
+  assert.equal(outbound.rowCount, 1);
+  assert.equal(await milestoneDate(restoredId, 'START'), '2026-02-01');
+
+  const body = await snapshot(ws.id);
+  const row = body.projects.find((p) => p.id === restoredId);
+  assert.deepEqual(row.dependencies, [{ task: blocker.name, task_id: blocker.id }]);
+  assert.deepEqual(body.projects.find((p) => p.id === blocked.id).dependencies, [{ task: row.name, task_id: restoredId }]);
+});
+
+test('T-03-15: a javascript: link answers 422 INVALID_LINK on update and on create; https links pass', async () => {
+  const ws = await newWorkspace();
+  const project = await createProject(fx.org.id, ws.id, { name: uniq('link') });
+  const update = await post(editor, {
+    ops: [{ op: 'task.update', id: project.id, patch: { link: 'javascript:alert(1)' } }],
+    expected: { [project.id]: 1 },
+  }, ws.id);
+  assert.equal(update.statusCode, 422, update.body);
+  assert.equal(update.json().code, 'INVALID_LINK');
+  assert.equal((await projectRow(project.id)).external_link, null);
+  assert.equal((await projectRow(project.id)).version, 1);
+
+  const create = await post(editor, {
+    ops: [{ op: 'task.create', name: uniq('link-new'), link: 'javascript:alert(1)' }],
+  }, ws.id);
+  assert.equal(create.statusCode, 422, create.body);
+  assert.equal(create.json().code, 'INVALID_LINK');
+
+  const ok = await post(editor, {
+    ops: [{ op: 'task.update', id: project.id, patch: { link: 'https://example.com/ok' } }],
+    expected: { [project.id]: 1 },
+  }, ws.id);
+  assert.equal(ok.statusCode, 200, ok.body);
+});
+
+test('EDIT-02 idempotency: replaying a group.delete is 404 NOT_FOUND (409 when its version moved); group.create with an existing name is 422 DUPLICATE_NAME', async () => {
+  const ws = await newWorkspace();
+  const group = await createGroup(fx.org.id, ws.id, { name: uniq('replay-grp'), position: 0 });
+  const body = { ops: [{ op: 'group.delete', id: group.id }], expected: { [group.id]: 1 } };
+  assert.equal((await post(editor, body, ws.id)).statusCode, 200);
+  const replay = await post(editor, body, ws.id);
+  assert.equal(replay.statusCode, 404, replay.body);
+  assert.equal(replay.json().code, 'NOT_FOUND');
+  assert.deepEqual(await groupRows(ws.id), []);
+
+  const kept = await createGroup(fx.org.id, ws.id, { name: uniq('kept-grp'), position: 0 });
+  await post(editor, { ops: [{ op: 'group.rename', id: kept.id, name: uniq('kept-renamed') }], expected: { [kept.id]: 1 } }, ws.id);
+  const stale = await post(editor, { ops: [{ op: 'group.delete', id: kept.id }], expected: { [kept.id]: 1 } }, ws.id);
+  assert.equal(stale.statusCode, 409, stale.body);
+  assert.equal((await groupRows(ws.id)).length, 1);
+
+  const dup = await post(editor, { ops: [{ op: 'group.create', name: (await groupRows(ws.id))[0].name }] }, ws.id);
+  assert.equal(dup.statusCode, 422, dup.body);
+  assert.equal(dup.json().code, 'DUPLICATE_NAME');
+  assert.equal((await groupRows(ws.id)).length, 1);
+});
+
+test('EDIT-02 concurrency: two parallel group.move sets serialize, positions stay 0..n-1 and the stale one is 409', async () => {
+  const ws = await newWorkspace();
+  const a = await createGroup(fx.org.id, ws.id, { name: uniq('par-a'), position: 0 });
+  await createGroup(fx.org.id, ws.id, { name: uniq('par-b'), position: 1 });
+  await createGroup(fx.org.id, ws.id, { name: uniq('par-c'), position: 2 });
+  const send = (toIndex) =>
+    post(editor, { ops: [{ op: 'group.move', id: a.id, toIndex }], expected: { [a.id]: 1 } }, ws.id);
+  const results = await Promise.all([send(2), send(1)]);
+  assert.deepEqual(results.map((r) => r.statusCode).sort(), [200, 409]);
+  assert.equal(results.find((r) => r.statusCode === 409).json().code, 'CONFLICT');
+  const rows = await groupRows(ws.id);
+  assert.deepEqual(rows.map((g) => g.position), [0, 1, 2]);
+  assert.equal(rows.find((g) => g.id === a.id).version, 2);
+});
+
+test('EDIT-04 concurrency: two parallel edges that together form a loop: one 200 and one 422 CYCLE', async () => {
+  const ws = await newWorkspace();
+  const a = await createProject(fx.org.id, ws.id, { name: uniq('race-a') });
+  const b = await createProject(fx.org.id, ws.id, { name: uniq('race-b') });
+  const results = await Promise.all([
+    post(editor, { ops: [{ op: 'dependency.add', task: a.id, dependsOn: b.id }], expected: { [a.id]: 1 } }, ws.id),
+    post(editor, { ops: [{ op: 'dependency.add', task: b.id, dependsOn: a.id }], expected: { [b.id]: 1 } }, ws.id),
+  ]);
+  assert.deepEqual(results.map((r) => r.statusCode).sort(), [200, 422], results.map((r) => r.body).join(' | '));
+  assert.equal(results.find((r) => r.statusCode === 422).json().code, 'CYCLE');
+  const edges = await adminPool().query(
+    'SELECT count(*)::int AS n FROM dependencies WHERE from_project_id = ANY($1::uuid[])',
+    [[a.id, b.id]]
+  );
+  assert.equal(edges.rows[0].n, 1);
 });
 
 // --- OPS_JSON_SCHEMA and validateOps agree (Phase 5 hands the schema to the model) ---------------
