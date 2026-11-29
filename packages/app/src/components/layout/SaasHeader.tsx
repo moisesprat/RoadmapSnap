@@ -9,7 +9,7 @@
 import type { WorkspaceSummary } from '../../api/client'
 import { useRole } from '../../hooks/useRole'
 import ViewOnlyBadge from '../edit/ViewOnlyBadge'
-import { primaryButton } from './chromeClasses'
+import { ADD_DELIVERABLE_ID, primaryButton } from './chromeClasses'
 import UserMenu from './UserMenu'
 
 interface SaasHeaderProps {
@@ -61,7 +61,13 @@ export default function SaasHeader({
         </select>
         <div className="flex-1" />
         {can('editor') ? (
-          <button type="button" className={primaryButton} disabled={!hasWorkspace} onClick={onAddDeliverable}>
+          <button
+            id={ADD_DELIVERABLE_ID}
+            type="button"
+            className={primaryButton}
+            disabled={!hasWorkspace}
+            onClick={onAddDeliverable}
+          >
             Add deliverable
           </button>
         ) : (

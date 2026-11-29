@@ -1,10 +1,12 @@
 // The deliverable side panel (D-01, D-03): a rename saves as one change set with the loaded version, Discard changes
 // sends nothing, and add mode posts task.create. The API is a stubbed fetch, so the request body is what is asserted.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
 import DeliverablePanel from './DeliverablePanel'
+import { UndoToastProvider } from './UndoToast'
+import { ADD_DELIVERABLE_ID } from '../layout/chromeClasses'
 // The sources as text, for the banned-utility check below (Vite's ?raw import; the app has no node types).
 import panelSource from './DeliverablePanel.tsx?raw'
 import draftSource from './deliverableDraft.ts?raw'
@@ -82,6 +84,10 @@ interface PanelOptions {
   focusKey?: string
   project?: ApiProject
   payload?: ApiWorkspaceWithProjects
+  /** Wraps the panel in the undo toast provider, as the page does. */
+  toast?: boolean
+  /** Renders the header's Add deliverable button next to the panel, for the focus-return check. */
+  header?: boolean
 }
 
 function Harness({ mode, focusKey, ...rest }: { mode: 'edit' | 'add' } & PanelOptions) {
@@ -102,10 +108,20 @@ function Harness({ mode, focusKey, ...rest }: { mode: 'edit' | 'add' } & PanelOp
 function renderPanel(mode: 'edit' | 'add', options: PanelOptions | string = {}) {
   const opts = typeof options === 'string' ? { focusKey: options } : options
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const harness = (
+    <>
+      {opts.header && (
+        <button id={ADD_DELIVERABLE_ID} type="button">
+          Add deliverable
+        </button>
+      )}
+      <Harness mode={mode} {...opts} />
+    </>
+  )
   const view = render(
     <Auth0TestProvider>
       <QueryClientProvider client={client}>
-        <Harness mode={mode} {...opts} />
+        {opts.toast ? <UndoToastProvider>{harness}</UndoToastProvider> : harness}
       </QueryClientProvider>
     </Auth0TestProvider>,
   )
@@ -728,5 +744,195 @@ describe('DeliverablePanel conflict, deleted and forbidden banners (D-11, T-03-2
     const message = screen.getByText('A deliverable named "Billing" already exists. Names must be unique.')
     expect(message.className).toContain('text-danger-text')
     expect(panelSource.match(/\b(text|border)-danger\b(?!-text)/)).toBeNull()
+  })
+})
+
+// ---- Delete a deliverable through the confirm dialog, and undo it (D-12, D-13, EDIT-06) -----------------------------
+
+const SEARCH_ID = '00000000-0000-4000-8000-000000000103'
+
+// Zero, one or two edges around Customer Portal: it depends on Billing (inbound), and Search depends on it (outbound).
+function withDependencies(count: 0 | 1 | 2): { project: ApiProject; payload: ApiWorkspaceWithProjects } {
+  const inbound = count >= 1 ? [{ task: 'Billing', task_id: otherProject.id }] : []
+  const target: ApiProject = { ...project, dependencies: inbound }
+  const search: ApiProject = {
+    ...project,
+    id: SEARCH_ID,
+    name: 'Search',
+    version: 2,
+    milestones: {},
+    dependencies: count === 2 ? [{ task: 'Customer Portal', task_id: PROJECT_ID }] : [],
+  }
+  return { project: target, payload: { ...payload, projects: [target, otherProject, search] } }
+}
+
+// What deleting Customer Portal answers: the change set that recreates it and its edges.
+const DELETE_INVERSE = {
+  ops: [
+    { op: 'task.create', ref: 'restore-1', name: 'Customer Portal', milestones: { A1: '2026-03-10' } },
+    { op: 'dependency.add', task: 'restore-1', dependsOn: otherProject.id },
+  ],
+  expected: {},
+}
+const DELETED = { changeSetId: 'c9', created: {}, versions: {}, inverse: DELETE_INVERSE, warnings: [] }
+
+describe('DeliverablePanel delete (D-12, D-13)', () => {
+  const panelDialog = (container: HTMLElement) => container.querySelector('dialog') as HTMLDialogElement
+  const confirmDialog = () => screen.getByRole('dialog', { name: 'Delete deliverable' })
+  const openConfirm = () => fireEvent.click(screen.getByRole('button', { name: 'Delete deliverable' }))
+
+  it('shows Delete deliverable in the footer in edit mode only', () => {
+    stubFetch()
+    const edit = renderPanel('edit')
+    expect(screen.getByRole('button', { name: 'Delete deliverable' })).toBeInTheDocument()
+    edit.unmount()
+    renderPanel('add')
+    expect(screen.queryByRole('button', { name: 'Delete deliverable' })).toBeNull()
+  })
+
+  it('styles the footer action as danger text, not a filled button', () => {
+    stubFetch()
+    renderPanel('edit')
+    const button = screen.getByRole('button', { name: 'Delete deliverable' })
+    expect(button.className).toContain('text-danger-text')
+    expect(button.className).not.toContain('bg-danger')
+  })
+
+  it.each([
+    [0, 'Delete Customer Portal? Its milestones are removed too. You can undo this for 10 seconds.'],
+    [1, 'Delete Customer Portal? Its milestones and 1 dependency are removed too. You can undo this for 10 seconds.'],
+    [2, 'Delete Customer Portal? Its milestones and 2 dependencies are removed too. You can undo this for 10 seconds.'],
+  ] as const)('opens the confirm with the inbound plus outbound dependency count (%i)', (count, body) => {
+    const fetchMock = stubFetch()
+    renderPanel('edit', withDependencies(count))
+    openConfirm()
+    const dialog = within(confirmDialog())
+    expect(dialog.getByRole('heading', { name: 'Delete deliverable' })).toBeInTheDocument()
+    expect(dialog.getByText(body)).toBeInTheDocument()
+    expect(document.activeElement).toBe(dialog.getByRole('button', { name: 'Keep deliverable' }))
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('Escape and the backdrop keep the deliverable: the confirm closes, the panel and its draft stay, nothing is sent', async () => {
+    const fetchMock = stubFetch()
+    const { container } = renderPanel('edit')
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Typed edit' } })
+    openConfirm()
+    fireEvent(confirmDialog(), new Event('cancel', { cancelable: true }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Delete deliverable' })).toBeNull())
+    expect(panelDialog(container)).toHaveAttribute('open')
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Typed edit')
+
+    openConfirm()
+    fireEvent.click(confirmDialog())
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Delete deliverable' })).toBeNull())
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('Keep deliverable closes the confirm and nothing is sent', async () => {
+    const fetchMock = stubFetch()
+    renderPanel('edit')
+    openConfirm()
+    fireEvent.click(within(confirmDialog()).getByRole('button', { name: 'Keep deliverable' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Delete deliverable' })).toBeNull())
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('confirming posts task.delete with the loaded version, closes confirm and panel, and shows Deleted {name}. with Undo', async () => {
+    const fetchMock = stubFetch(200, DELETED)
+    const { container } = renderPanel('edit', { toast: true })
+    openConfirm()
+    fireEvent.click(within(confirmDialog()).getByRole('button', { name: 'Delete deliverable' }))
+
+    await waitFor(() => expect(postsTo(fetchMock)).toHaveLength(1))
+    expect(JSON.parse(String(postsTo(fetchMock)[0][1]?.body))).toEqual({
+      ops: [{ op: 'task.delete', id: PROJECT_ID }],
+      expected: { [PROJECT_ID]: 7 },
+    })
+    await waitFor(() => expect(panelDialog(container)).not.toHaveAttribute('open'))
+    expect(screen.queryByRole('dialog', { name: 'Delete deliverable' })).toBeNull()
+    const toast = await screen.findByRole('status')
+    expect(toast).toHaveTextContent('Deleted Customer Portal.')
+    expect(within(toast).getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+  })
+
+  it('Undo posts the inverse the delete returned (task.create plus dependency.add), unchanged', async () => {
+    const fetchMock = stubFetch(200, DELETED)
+    renderPanel('edit', { toast: true })
+    openConfirm()
+    fireEvent.click(within(confirmDialog()).getByRole('button', { name: 'Delete deliverable' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+
+    await waitFor(() => expect(postsTo(fetchMock)).toHaveLength(2))
+    expect(JSON.parse(String(postsTo(fetchMock)[1][1]?.body))).toEqual(DELETE_INVERSE)
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Change undone.'))
+  })
+
+  it('reads Deleting… with both buttons disabled while the delete is pending', async () => {
+    let release: (() => void) | undefined
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        await gate
+        return { ok: true, status: 200, statusText: '200', json: async () => DELETED }
+      }),
+    )
+    renderPanel('edit')
+    openConfirm()
+    fireEvent.click(within(confirmDialog()).getByRole('button', { name: 'Delete deliverable' }))
+
+    const dialog = within(confirmDialog())
+    expect(await dialog.findByRole('button', { name: 'Deleting…' })).toBeDisabled()
+    expect(dialog.getByRole('button', { name: 'Keep deliverable' })).toBeDisabled()
+    release?.()
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Delete deliverable' })).toBeNull())
+  })
+
+  it('keeps the confirm open with the failure text, and the panel behind it, when the delete fails', async () => {
+    const fetchMock = stubFetch(500, { message: 'boom' })
+    const { container } = renderPanel('edit')
+    openConfirm()
+    fireEvent.click(within(confirmDialog()).getByRole('button', { name: 'Delete deliverable' }))
+
+    expect(await within(confirmDialog()).findByRole('alert')).toHaveTextContent('Could not delete the deliverable. Try again.')
+    expect(panelDialog(container)).toHaveAttribute('open')
+    // The buttons are usable again, so the user can try again.
+    expect(within(confirmDialog()).getByRole('button', { name: 'Delete deliverable' })).toBeEnabled()
+    expect(postsTo(fetchMock)).toHaveLength(1)
+  })
+
+  it('refetches who the user is when the delete is refused with a 403', async () => {
+    stubFetch(403, { message: 'Forbidden' })
+    const { client } = renderPanel('edit')
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    openConfirm()
+    fireEvent.click(within(confirmDialog()).getByRole('button', { name: 'Delete deliverable' }))
+    await within(confirmDialog()).findByRole('alert')
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['me'] })
+  })
+
+  it('moves focus to the header Add deliverable button once the deleted row is gone', async () => {
+    stubFetch(200, DELETED)
+    renderPanel('edit', { toast: true, header: true })
+    openConfirm()
+    fireEvent.click(within(confirmDialog()).getByRole('button', { name: 'Delete deliverable' }))
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById(ADD_DELIVERABLE_ID)))
+  })
+
+  it('leaves focus alone after an ordinary save', async () => {
+    stubFetch()
+    renderPanel('edit', { toast: true, header: true })
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await screen.findByRole('status')
+    expect(document.activeElement).not.toBe(document.getElementById(ADD_DELIVERABLE_ID))
+  })
+
+  it('uses only the UI-SPEC type and spacing scale', () => {
+    const banned = /\btext-(xs|sm|base|lg)\b|\bfont-(medium|bold|normal|semibold)\b|\bpx-(3|5)\b|\bpy-(1\.5|3)\b|\bgap-(5|sm|lg)\b/
+    expect(panelSource.match(banned)).toBeNull()
   })
 })

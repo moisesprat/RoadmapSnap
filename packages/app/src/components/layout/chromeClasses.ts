@@ -35,3 +35,6 @@ export const fieldLabel = 'text-12 font-600 text-text-dark'
  * `border-l`), so no two utilities of one property compete.
  */
 export const dialogShell = 'border-border bg-bg-white p-0 text-text-dark shadow-xl backdrop:bg-black/40'
+
+/** The id of the header's Add deliverable button: where focus goes when the row that opened an action no longer exists. */
+export const ADD_DELIVERABLE_ID = 'add-deliverable-button'
