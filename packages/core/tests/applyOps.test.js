@@ -679,3 +679,125 @@ test('task.delete: a deliverable created and deleted in one set leaves no undo o
   assert.deepEqual(result.resolved.milestones.upsert, []);
   assert.deepEqual(result.created, {});
 });
+
+// --- dependency.add / dependency.remove (D-08) ---
+const chainRun = (ops, expected, opts = {}) => applyOps(payloadToModel(payloadWithChain()), ops, { newId: makeNewId(), expected, ...opts });
+
+test('dependency.add stores the keys as given and null for Lite defaults; only the blocked task is touched', () => {
+  // Billing (P2) already depends on Portal from M1; Gateway is upstream of Portal, so neither edge closes a loop.
+  const result = chainRun([
+    { op: 'dependency.add', task: P2, dependsOn: P3, fromMilestone: 'M1', toMilestone: 'M2' },
+    { op: 'dependency.add', task: P2, dependsOn: P1 },
+  ], { [P2]: 5 });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(result.resolved.dependencies.insert, [
+    { taskId: P2, dependsOnId: P3, fromMilestone: 'M1', toMilestone: 'M2', position: 1 },
+    { taskId: P2, dependsOnId: P1, fromMilestone: null, toMilestone: null, position: 2 },
+  ]);
+  assert.deepEqual(result.touched, { projects: [P2], groups: [] });
+  assert.deepEqual(result.versions, { [P2]: 6 });
+  const billing = modelToPayload(result.model).projects.find((p) => p.id === P2);
+  assert.deepEqual(billing.dependencies, [
+    { task: 'Portal', task_id: P1, from: 'M1' },
+    { task: 'Gateway', task_id: P3, from: 'M1', to: 'M2' },
+    { task: 'Portal', task_id: P1 },
+  ]);
+});
+
+test('dependency.add appends after the highest position of the blocked task', () => {
+  const result = chainRun([{ op: 'dependency.add', task: P2, dependsOn: P3 }], { [P2]: 5 });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.equal(result.resolved.dependencies.insert[0].position, 1);
+});
+
+test('SELF_DEPENDENCY: a deliverable cannot depend on itself', () => {
+  const result = chainRun([{ op: 'dependency.add', task: P1, dependsOn: P1 }], { [P1]: 3 });
+  assertNothingResolved(result);
+  assert.deepEqual(codes(result), ['SELF_DEPENDENCY']);
+});
+
+test('DUPLICATE_DEPENDENCY: the same 4-tuple twice, NULL equal to NULL', () => {
+  const again = chainRun([{ op: 'dependency.add', task: P1, dependsOn: P3, toMilestone: 'M1' }], { [P1]: 3 });
+  assert.deepEqual(codes(again), ['DUPLICATE_DEPENDENCY']);
+  assert.equal(again.errors[0].message, 'Gateway is already a dependency with these milestones.');
+  const inSet = chainRun([
+    { op: 'dependency.add', task: P2, dependsOn: P3 },
+    { op: 'dependency.add', task: P2, dependsOn: P3, fromMilestone: null, toMilestone: null },
+  ], { [P2]: 5 });
+  assert.deepEqual(codes(inSet), ['DUPLICATE_DEPENDENCY']);
+  assert.equal(inSet.errors[0].opIndex, 1);
+});
+
+test('the same blocker with different keys is a separate edge', () => {
+  const result = chainRun([
+    { op: 'dependency.add', task: P1, dependsOn: P3, toMilestone: 'M2' },
+    { op: 'dependency.add', task: P1, dependsOn: P3, fromMilestone: 'M1', toMilestone: 'M1' },
+  ], { [P1]: 3 });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.equal(result.resolved.dependencies.insert.length, 2);
+});
+
+test('dependency.add: unknown deliverables, refs and milestone keys are refused', () => {
+  assert.deepEqual(codes(chainRun([{ op: 'dependency.add', task: P1, dependsOn: SIBLING }], { [P1]: 3 })), ['NOT_FOUND']);
+  assert.deepEqual(codes(chainRun([{ op: 'dependency.add', task: P1, dependsOn: 'ghost' }], { [P1]: 3 })), ['UNKNOWN_REF']);
+  const keys = chainRun([{ op: 'dependency.add', task: P2, dependsOn: P3, fromMilestone: 'S1', toMilestone: 'ZZ' }], { [P2]: 5 });
+  assertNothingResolved(keys);
+  assert.deepEqual(codes(keys), ['UNKNOWN_MILESTONE', 'UNKNOWN_MILESTONE']);
+});
+
+test('dependency.add needs the blocked task version, not the blocker version', () => {
+  const missing = chainRun([{ op: 'dependency.add', task: P2, dependsOn: P3 }], {});
+  assert.deepEqual(codes(missing), ['MISSING_VERSION']);
+  assert.equal(missing.errors[0].id, P2);
+  const ok = chainRun([{ op: 'dependency.add', task: P2, dependsOn: P3 }], { [P2]: 5 });
+  assert.equal(ok.ok, true);
+});
+
+test('dependency.add works with refs created earlier in the set', () => {
+  const result = chainRun([
+    { op: 'task.create', ref: 't1', name: 'Reporting' },
+    { op: 'dependency.add', task: 't1', dependsOn: P3 },
+  ], {});
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(result.resolved.dependencies.insert, [{ taskId: result.created.t1, dependsOnId: P3, fromMilestone: null, toMilestone: null, position: 0 }]);
+});
+
+test('dependency.remove deletes the edge and bumps only the blocked task', () => {
+  const result = chainRun([{ op: 'dependency.remove', task: P1, dependsOn: P3, toMilestone: 'M1' }], { [P1]: 3 });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(result.resolved.dependencies.delete, [{ taskId: P1, dependsOnId: P3, fromMilestone: null, toMilestone: 'M1' }]);
+  assert.deepEqual(result.touched, { projects: [P1], groups: [] });
+  assert.deepEqual(result.inverse.ops, [{ op: 'dependency.add', task: P1, dependsOn: P3, fromMilestone: null, toMilestone: 'M1' }]);
+  assert.deepEqual(result.inverse.expected, { [P1]: 4 });
+});
+
+test('dependency.remove of a missing edge is NOT_FOUND, also when the keys differ', () => {
+  assert.deepEqual(codes(chainRun([{ op: 'dependency.remove', task: P1, dependsOn: P2 }], { [P1]: 3 })), ['NOT_FOUND']);
+  assert.deepEqual(codes(chainRun([{ op: 'dependency.remove', task: P1, dependsOn: P3 }], { [P1]: 3 })), ['NOT_FOUND']);
+});
+
+test('removing then re-adding an edge in one set is allowed and leaves no row change', () => {
+  const result = chainRun([
+    { op: 'dependency.remove', task: P1, dependsOn: P3, toMilestone: 'M1' },
+    { op: 'dependency.add', task: P1, dependsOn: P3, toMilestone: 'M1' },
+  ], { [P1]: 3 });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(result.resolved.dependencies, { insert: [], delete: [] });
+  assert.deepEqual(modelToPayload(result.model).projects.find((p) => p.id === P1).dependencies, [{ task: 'Gateway', task_id: P3, to: 'M1' }]);
+});
+
+test('task.delete cascades its edges without repeating them as delete rows', () => {
+  const result = chainRun([{ op: 'task.delete', id: P1 }], { [P1]: 3 });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(result.resolved.dependencies, { insert: [], delete: [] });
+});
+
+test('task.delete after dependency.add in one set restores only the edges the deliverable started with', () => {
+  const result = chainRun([
+    { op: 'dependency.add', task: P1, dependsOn: P2, fromMilestone: 'M2', toMilestone: 'START' },
+    { op: 'task.delete', id: P1 },
+  ], { [P1]: 3 });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  const adds = result.inverse.ops.filter((o) => o.op === 'dependency.add');
+  assert.equal(adds.some((o) => o.dependsOn === P2 && o.task !== P2), false);
+});

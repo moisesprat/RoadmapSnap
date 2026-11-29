@@ -11,6 +11,7 @@
 import { validateOps, ERROR_CODES, WARNING_CODES, LIMITS, UUID_PATTERN } from './ops.js';
 import { isIsoDate } from './dates.js';
 import { safeHttpUrl } from './markup.js';
+import { findFirstLoop, formatCycleMessage } from './cycles.js';
 
 /**
  * @typedef {import('./editModel.js').EditModel} ApplyModel
@@ -42,6 +43,7 @@ import { safeHttpUrl } from './markup.js';
  *   groups: Map<string, ApplyGroup>,
  *   projects: Map<string, ApplyProject>,
  *   dependencies: ApplyDependency[],
+ *   addedEdges: { opIndex: number, edge: ApplyDependency }[],
  *   refs: Map<string, { kind: 'project' | 'group', id: string | null }>,
  *   touchedProjects: Set<string>,
  *   touchedGroups: Set<string>,
@@ -494,8 +496,10 @@ function opTaskDelete(ctx, op, index) {
     const wasCreated = ctx.createdProjects.has(id);
     // D-13: the undo recreates the deliverable as it was when the set began, plus every edge it had at delete time.
     const base = wasCreated ? row : (ctx.original.projects.get(id) || row);
-    const inbound = ctx.dependencies.filter(edge => edge.taskId === id).sort((a, b) => a.position - b.position);
-    const outbound = ctx.dependencies.filter(edge => edge.dependsOnId === id && edge.taskId !== id);
+    // Only edges that existed before the set come back: an edge this set added to the deliverable is gone after the
+    // delete and was never in the starting state.
+    const inbound = ctx.dependencies.filter(edge => edge.taskId === id && isOriginalEdge(ctx, edge)).sort((a, b) => a.position - b.position);
+    const outbound = ctx.dependencies.filter(edge => edge.dependsOnId === id && edge.taskId !== id && isOriginalEdge(ctx, edge));
 
     /** @type {Op[]} */
     const inverse = [];
@@ -540,12 +544,116 @@ function opTaskDelete(ctx, op, index) {
     return inverse;
 }
 
+/**
+ * @param {Pick<ApplyDependency, "taskId" | "dependsOnId" | "fromMilestone" | "toMilestone">} a
+ * @param {Pick<ApplyDependency, "taskId" | "dependsOnId" | "fromMilestone" | "toMilestone">} b
+ * @returns {boolean}
+ */
+function sameEdge(a, b) {
+    return a.taskId === b.taskId && a.dependsOnId === b.dependsOnId
+        && a.fromMilestone === b.fromMilestone && a.toMilestone === b.toMilestone;
+}
+
+/**
+ * True when the edge was already in the model the set started from (NULL milestones compare equal).
+ * @param {Ctx} ctx
+ * @param {ApplyDependency} edge
+ * @returns {boolean}
+ */
+function isOriginalEdge(ctx, edge) {
+    return ctx.original.dependencies.some(other => sameEdge(other, edge));
+}
+
+/**
+ * Reads the optional from and to keys of a dependency op: absent or null is Lite's default endpoint (null).
+ * @param {Op} op
+ * @returns {{ from: string | null, to: string | null }}
+ */
+function edgeKeys(op) {
+    return {
+        from: typeof op.fromMilestone === 'string' ? op.fromMilestone : null,
+        to: typeof op.toMilestone === 'string' ? op.toMilestone : null,
+    };
+}
+
+/** @type {OpHandler} */
+function opDependencyAdd(ctx, op, index) {
+    const task = resolveProject(ctx, op.task, index);
+    const blocker = resolveProject(ctx, op.dependsOn, index);
+    if (!task || !blocker) return null;
+    const before = ctx.errors.length;
+    if (task.id === blocker.id) {
+        addError(ctx, ERROR_CODES.SELF_DEPENDENCY, index, task.name + ' cannot depend on itself.', { task: task.id });
+        return null;
+    }
+    const keys = edgeKeys(op);
+    for (const key of [keys.from, keys.to]) {
+        if (key !== null && !ctx.workflowKeys.includes(key)) {
+            addError(ctx, ERROR_CODES.UNKNOWN_MILESTONE, index, 'Unknown milestone "' + key + '".', { key });
+        }
+    }
+    if (ctx.errors.length > before) return null;
+    const candidate = { taskId: task.id, dependsOnId: blocker.id, fromMilestone: keys.from, toMilestone: keys.to };
+    if (ctx.dependencies.some(edge => sameEdge(edge, candidate))) {
+        addError(ctx, ERROR_CODES.DUPLICATE_DEPENDENCY, index, blocker.name + ' is already a dependency with these milestones.', { task: task.id, dependsOn: blocker.id });
+        return null;
+    }
+    let position = 0;
+    for (const edge of ctx.dependencies) {
+        if (edge.taskId === task.id) position = Math.max(position, edge.position + 1);
+    }
+    const edge = { ...candidate, position };
+    ctx.dependencies = [...ctx.dependencies, edge];
+    ctx.addedEdges.push({ opIndex: index, edge });
+    // The edge belongs to the blocked deliverable; the blocker is neither version-checked nor bumped.
+    touchProject(ctx, task.id);
+    return [{ op: 'dependency.remove', task: task.id, dependsOn: blocker.id, fromMilestone: keys.from, toMilestone: keys.to }];
+}
+
+/** @type {OpHandler} */
+function opDependencyRemove(ctx, op, index) {
+    const task = resolveProject(ctx, op.task, index);
+    const blocker = resolveProject(ctx, op.dependsOn, index);
+    if (!task || !blocker) return null;
+    const keys = edgeKeys(op);
+    const candidate = { taskId: task.id, dependsOnId: blocker.id, fromMilestone: keys.from, toMilestone: keys.to };
+    if (!ctx.dependencies.some(edge => sameEdge(edge, candidate))) {
+        addError(ctx, ERROR_CODES.NOT_FOUND, index, task.name + ' does not depend on ' + blocker.name + ' with these milestones.', { task: task.id, dependsOn: blocker.id });
+        return null;
+    }
+    ctx.dependencies = ctx.dependencies.filter(edge => !sameEdge(edge, candidate));
+    touchProject(ctx, task.id);
+    return [{ op: 'dependency.add', task: task.id, dependsOn: blocker.id, fromMilestone: keys.from, toMilestone: keys.to }];
+}
+
+/**
+ * D-24: checks only the edges this set added (and that are still there at the end). A loop is an error with
+ * rejectCycles and a warning without it; either way it carries the loop and the one shared message.
+ * @param {Ctx} ctx
+ */
+function checkNewLoops(ctx) {
+    const added = ctx.addedEdges.filter(entry =>
+        ctx.dependencies.some(edge => sameEdge(edge, entry.edge)) && !isOriginalEdge(ctx, entry.edge));
+    if (added.length === 0) return;
+    const found = findFirstLoop(
+        { workspace: ctx.original.workspace, projects: ctx.projects, dependencies: ctx.dependencies },
+        added.map(entry => entry.edge),
+    );
+    if (!found) return;
+    const opIndex = added[found.index].opIndex;
+    const message = formatCycleMessage(found.loop);
+    if (ctx.opts.rejectCycles) addError(ctx, ERROR_CODES.CYCLE, opIndex, message, { loop: found.loop });
+    else ctx.warnings.push({ code: WARNING_CODES.CYCLE, opIndex, loop: found.loop, message });
+}
+
 /** @type {Record<string, OpHandler>} */
 const HANDLERS = {
     'milestone.set': opMilestoneSet,
     'task.create': opTaskCreate,
     'task.update': opTaskUpdate,
     'task.delete': opTaskDelete,
+    'dependency.add': opDependencyAdd,
+    'dependency.remove': opDependencyRemove,
 };
 
 /**
@@ -724,6 +832,7 @@ export function applyOps(model, ops, opts) {
         groups: new Map(model.groups),
         projects: new Map(model.projects),
         dependencies: [...model.dependencies],
+        addedEdges: [],
         refs: new Map(),
         touchedProjects: new Set(),
         touchedGroups: new Set(),
@@ -747,6 +856,7 @@ export function applyOps(model, ops, opts) {
         const inverse = handler(ctx, op, index);
         if (inverse) ctx.inverseByOp[index] = inverse;
     });
+    checkNewLoops(ctx);
     if (ctx.errors.length > 0) return failure(model, ctx.errors);
 
     // Versions: +1 once per touched existing entity, created entities (added by later handlers) start at 1.
@@ -795,7 +905,16 @@ export function applyOps(model, ops, opts) {
         }
     }
 
+    // An edge that was in the starting model and is back (removed and re-added in one set) is the original edge again.
+    const finalDependencies = ctx.dependencies.map(edge => ctx.original.dependencies.find(other => sameEdge(other, edge)) || edge);
     const resolved = emptyResolved();
+    resolved.dependencies.insert = finalDependencies
+        .filter(edge => !isOriginalEdge(ctx, edge))
+        .map(edge => ({ taskId: edge.taskId, dependsOnId: edge.dependsOnId, fromMilestone: edge.fromMilestone, toMilestone: edge.toMilestone, position: edge.position }));
+    // Edges of a deleted deliverable go with it through the database cascade, so only edges between survivors are rows.
+    resolved.dependencies.delete = ctx.original.dependencies
+        .filter(edge => ctx.projects.has(edge.taskId) && ctx.projects.has(edge.dependsOnId) && !finalDependencies.some(other => sameEdge(other, edge)))
+        .map(edge => ({ taskId: edge.taskId, dependsOnId: edge.dependsOnId, fromMilestone: edge.fromMilestone, toMilestone: edge.toMilestone }));
     resolved.projects.insert = [...ctx.createdProjects].map(id => projectRow(/** @type {ApplyProject} */ (ctx.projects.get(id))));
     resolved.projects.update = [...ctx.changedProjects].map(id => projectRow(/** @type {ApplyProject} */ (ctx.projects.get(id))));
     resolved.projects.delete = [...ctx.deletedProjects];
@@ -808,7 +927,7 @@ export function applyOps(model, ops, opts) {
             workspace: { ...model.workspace, settings: ctx.settings },
             groups: nextGroups,
             projects: nextProjects,
-            dependencies: ctx.dependencies,
+            dependencies: finalDependencies,
         },
         resolved,
         touched: { projects: [...ctx.touchedProjects], groups: [...ctx.touchedGroups] },
