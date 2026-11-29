@@ -4,6 +4,8 @@
  * these functions instead of keeping their own copies.
  */
 
+import { LIMITS } from './ops.js';
+
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /**
@@ -88,4 +90,48 @@ function isoToLite(value) {
     return dd + '/' + mm + '/' + yyyy;
 }
 
-export { parseDDMMYYYY, formatDDMMYYYY, formatDateDisplay, formatShortDate, isoToLite };
+/**
+ * True when year, month (1..12) and day name a real calendar day (2026-02-30 is not one).
+ * @param {number} year
+ * @param {number} month
+ * @param {number} day
+ * @returns {boolean}
+ */
+function isCalendarDay(year, month, day) {
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+/**
+ * True for a strict ISO date (YYYY-MM-DD, zero padded) that is a real calendar day with a year from
+ * LIMITS.YEAR_MIN to LIMITS.YEAR_MAX inclusive. Anything else, including non-strings, is false.
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function isIsoDate(value) {
+    if (typeof value !== 'string') return false;
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (!match) return false;
+    const year = parseInt(match[1], 10);
+    if (year < LIMITS.YEAR_MIN || year > LIMITS.YEAR_MAX) return false;
+    return isCalendarDay(year, parseInt(match[2], 10), parseInt(match[3], 10));
+}
+
+/**
+ * Converts a strict DD/MM/YYYY string (day and month may be unpadded) to ISO YYYY-MM-DD. Unlike parseDDMMYYYY it
+ * does not roll a day past the month end over: 31/04/2026 is null. Malformed input is null.
+ * @param {unknown} value
+ * @returns {string | null}
+ */
+function liteToIso(value) {
+    if (typeof value !== 'string') return null;
+    const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value);
+    if (!match) return null;
+    const day = parseInt(match[1], 10);
+    const month = parseInt(match[2], 10);
+    const year = parseInt(match[3], 10);
+    if (month < 1 || month > 12 || !isCalendarDay(year, month, day)) return null;
+    return match[3] + '-' + String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+}
+
+export { parseDDMMYYYY, formatDDMMYYYY, formatDateDisplay, formatShortDate, isoToLite, isIsoDate, liteToIso };

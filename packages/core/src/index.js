@@ -14,3 +14,6 @@ export * from './viewState.js';
 export * from './models.js';
 export * from './timelineModel.js';
 export * from './arrows.js';
+export * from './ops.js';
+export * from './editModel.js';
+export * from './applyOps.js';

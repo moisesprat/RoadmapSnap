@@ -8,10 +8,11 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const coreRoot = path.resolve(here, '..');
 const srcDir = path.join(coreRoot, 'src');
 
-// Modules in barrel order: dates first, then one reserved module per later plan (02-04 ... 02-11).
+// Modules in barrel order: dates first, then one reserved module per later plan (02-04 ... 02-11), then the change engine (03-01).
 const EXPECTED_MODULES = [
   'dates', 'timeline', 'workflow', 'dependencies', 'filters', 'stats', 'viewModel', 'export',
   'adapter', 'defaults', 'themes', 'markup', 'viewState', 'models', 'timelineModel', 'arrows',
+  'ops', 'editModel', 'applyOps',
 ];
 
 const FORBIDDEN_IDENTIFIERS = [
