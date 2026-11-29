@@ -34,6 +34,25 @@ V13 makes the row-level security policies safe for the request path, where the A
 - App-role hardening: no access to `schema_migrations`, no UPDATE or DELETE on `audit_events`, a
   pinned `search_path` on the audit trigger function, and an idle-in-transaction timeout.
 
+## V14 groups, versions and change-set audit
+
+V14 is the schema the Phase 3 change engine writes to:
+
+- `groups` is a first-class table (`workspace_id`, `org_id`, `name`, `position`, `version`) with
+  `UNIQUE (workspace_id, name)`, forced RLS, an `org_isolation` policy over `app_current_org_id()`,
+  explicit grants to `roadmapsnap_app`, and `set_updated_at` and `audit_groups` triggers.
+- `projects` gains `group_id` and `version`. Milestones and dependencies ride on the blocked
+  project's version, so only projects and groups are versioned.
+- `dependencies` gains `position` (order inside the blocked task), a unique edge index that treats
+  NULL milestone keys as equal, and an `audit_dependencies` trigger. Duplicate edges are removed
+  first, keeping the smallest id.
+- The backfill creates one group per distinct `projects.group_name` per workspace, ordered by
+  `settings.group_order` and then by name. An empty or NULL name means no group.
+- `audit_trigger_function()` writes `metadata.change_set_id` from the `app.current_change_set_id`
+  setting, and its pinned `search_path` is applied again after the function is replaced.
+
+`projects.group_name` stays until V15 (plan 03-10) drops it.
+
 ## Demo data: `npm run seed:dev`
 
 ```bash
