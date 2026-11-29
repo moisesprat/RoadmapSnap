@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 03
 current_phase_name: Change Engine, Manual Editing & Lite Import
 status: executing
-stopped_at: Completed 03-03-PLAN.md
-last_updated: "2026-11-29T15:20:17.878Z"
+stopped_at: Completed 03-04-PLAN.md
+last_updated: "2026-11-29T15:22:58.023Z"
 last_activity: 2026-11-29
 last_activity_desc: Phase 03 execution started
-state_head: db7c59e75f47abe5b209f039006918d9e46ffeaa
+state_head: 3674d3c82bf3ae049caec077113ebef0bd95031c
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 47
-  completed_plans: 31
+  completed_plans: 32
   percent: 29
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 03 (Change Engine, Manual Editing & Lite Import) — EXECUTING
-Plan: 4 of 19
+Plan: 5 of 19
 Status: Ready to execute
 Last activity: 2026-11-29 — Phase 03 execution started
 
@@ -88,6 +88,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 03 P01 | 9 min | 2 tasks | 10 files |
 | Phase 03 P02 | 5 min | 2 tasks | 6 files |
 | Phase 03 P03 | 12min | 2 tasks | 7 files |
+| Phase 03 P04 | 5 min | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -161,6 +162,8 @@ Recent decisions affecting current work:
 - [Phase 03]: 03-02: V14 backfill switches user triggers off on projects, so a schema backfill writes no audit_events and leaves updated_at alone; groups.name is the btrimmed group_name and blank maps to no group
 - [Phase 03]: 03-02: duplicate dependency edges keep the smallest id; dependencies_edge_uniq treats NULL milestone keys as equal; only projects and groups carry version (D-10)
 - [Phase 03]: 03-03: acorn pinned exactly at 8.19.0, ajv ^8.18.0, @roadmapsnap/core workspace link in packages/api; API image allowlist grows only by core src and config schema
+- [Phase 03]: 03-04: positionToDate rounds to a whole day and clamps to the visible range; its round trip is tested under UTC and America/Los_Angeles by switching TZ inside the test (the file pins UTC at load)
+- [Phase 03]: 03-04: entityNouns treats empty, blank and non-string entity labels as missing; milestone markers carry key and title additively, Lite HTML unchanged
 
 ### Pending Todos
 
@@ -196,6 +199,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-29T15:20:17.777Z
-Stopped at: Completed 03-03-PLAN.md
+Last session: 2026-11-29T15:22:57.920Z
+Stopped at: Completed 03-04-PLAN.md
 Resume file: None
