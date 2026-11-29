@@ -65,17 +65,20 @@ async function snapshotB() {
     [orgId]
   );
   const projects = await pool.query(
-    `SELECT id, name, group_name, at_risk, descoped, show_in_timeline, tags, external_link, display_order
+    `SELECT id, name, group_name, group_id, version, at_risk, descoped, show_in_timeline, tags, external_link, display_order
        FROM projects WHERE org_id = $1 ORDER BY id`,
     [orgId]
   );
-  const milestones = await pool.query('SELECT count(*)::int AS n FROM milestones WHERE org_id = $1', [orgId]);
+  const milestones = await pool.query(
+    'SELECT project_id, milestone_key, planned_date FROM milestones WHERE org_id = $1 ORDER BY project_id, milestone_key',
+    [orgId]
+  );
   const dependencies = await pool.query('SELECT count(*)::int AS n FROM dependencies WHERE org_id = $1', [orgId]);
   const prefs = await pool.query('SELECT preferences FROM users WHERE id = $1', [fx.bob.id]);
   return JSON.stringify({
     workspaces: workspaces.rows,
     projects: projects.rows,
-    milestones: milestones.rows[0].n,
+    milestones: milestones.rows,
     dependencies: dependencies.rows[0].n,
     bobPreferences: prefs.rows[0]?.preferences ?? null,
   });
@@ -232,6 +235,10 @@ const SHAPES = {
     body: { name: 'x' },
   }),
   'DELETE /api/v1/projects/:projectId': () => ({ url: `/api/v1/projects/${fx.B1.id}` }),
+  'POST /api/v1/workspaces/:workspaceId/changesets': () => ({
+    url: `/api/v1/workspaces/${fx.wsB.id}/changesets`,
+    body: { ops: [{ op: 'milestone.set', task: fx.B1.id, key: 'START', date: '2026-06-01' }], expected: { [fx.B1.id]: 1 } },
+  }),
 };
 
 const MATRIX = {
@@ -290,6 +297,14 @@ const MATRIX = {
   },
   'DELETE /api/v1/projects/:projectId': async () => {
     const res = await call(fx.alice, 'DELETE', `/api/v1/projects/${fx.B1.id}`);
+    assert.equal(res.statusCode, 404);
+  },
+  'POST /api/v1/workspaces/:workspaceId/changesets': async () => {
+    // Alice is an admin of org A only: org B's workspace is invisible to her, so the change set
+    // answers 404 and org B's snapshot (compared by unchangedB) stays identical.
+    const res = await call(fx.alice, 'POST', `/api/v1/workspaces/${fx.wsB.id}/changesets`, {
+      body: { ops: [{ op: 'milestone.set', task: fx.B1.id, key: 'START', date: '2026-06-01' }], expected: { [fx.B1.id]: 1 } },
+    });
     assert.equal(res.statusCode, 404);
   },
 };
@@ -362,6 +377,7 @@ test('a caller with no membership gets 403 NO_ORG on every tenant route, and 200
     ['POST', `/api/v1/workspaces/${fx.wsA.id}/projects`, { name: 'x' }],
     ['PATCH', `/api/v1/projects/${fx.A1.id}`, { name: 'x' }],
     ['DELETE', `/api/v1/projects/${fx.A1.id}`],
+    ['POST', `/api/v1/workspaces/${fx.wsA.id}/changesets`, { ops: [] }],
   ];
   for (const [method, url, body] of cases) {
     const res = await call(stranger, method, url, { body });
