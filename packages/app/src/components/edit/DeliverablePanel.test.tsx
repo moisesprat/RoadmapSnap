@@ -102,13 +102,14 @@ function Harness({ mode, focusKey, ...rest }: { mode: 'edit' | 'add' } & PanelOp
 function renderPanel(mode: 'edit' | 'add', options: PanelOptions | string = {}) {
   const opts = typeof options === 'string' ? { focusKey: options } : options
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-  return render(
+  const view = render(
     <Auth0TestProvider>
       <QueryClientProvider client={client}>
         <Harness mode={mode} {...opts} />
       </QueryClientProvider>
     </Auth0TestProvider>,
   )
+  return { ...view, client }
 }
 
 const postsTo = (fetchMock: ReturnType<typeof stubFetch>) =>
@@ -170,11 +171,11 @@ describe('DeliverablePanel edit mode', () => {
   })
 
   it('stays open and shows the API message when the save fails', async () => {
-    const fetchMock = stubFetch(409, { message: 'Changed by someone else', code: 'CONFLICT' })
+    const fetchMock = stubFetch(500, { message: 'The database is down' })
     const { container } = renderPanel('edit')
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Changed by someone else')
+    expect(await screen.findByRole('alert')).toHaveTextContent('The database is down')
     expect(postsTo(fetchMock)).toHaveLength(1)
     expect(container.querySelector('dialog')?.hasAttribute('open')).toBe(true)
   })
@@ -578,5 +579,154 @@ describe('DeliverablePanel long text and style rules (UI-SPEC backstop)', () => 
     for (const source of [panelSource, draftSource]) {
       expect(source.match(banned)).toBeNull()
     }
+  })
+})
+
+// A fetch stub with a route per call: the change-set POST answers from `post(n)` (n counts from 1) and the snapshot GET
+// from `projects()`, so a test can play a conflict, a refresh and a second save in one go.
+function stubRoutes(routes: {
+  post: (n: number) => { status: number; body: unknown }
+  projects?: () => unknown | Promise<unknown>
+}) {
+  let posts = 0
+  const answer = (status: number, body: unknown) => ({
+    ok: status < 400,
+    status,
+    statusText: String(status),
+    json: async () => body,
+  })
+  const fetchMock = vi.fn(async (url: unknown, init?: RequestInit) => {
+    if (String(url).endsWith('/changesets') && init?.method === 'POST') {
+      const { status, body } = routes.post(++posts)
+      return answer(status, body)
+    }
+    if (String(url).endsWith('/projects') && routes.projects) return answer(200, await routes.projects())
+    return answer(404, { message: 'Not found' })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+describe('DeliverablePanel conflict, deleted and forbidden banners (D-11, T-03-25)', () => {
+  const CONFLICT = { status: 409, body: { message: 'Someone else changed this roadmap', code: 'CONFLICT', conflicts: [] } }
+  const CONFLICT_TEXT = 'Someone else changed this deliverable. Refresh to see their version.'
+  const fresh = { ...payload, projects: [{ ...project, name: 'Server name', version: 8 }, otherProject] }
+  const nameInput = () => screen.getByLabelText('Name') as HTMLInputElement
+  const saveWithName = (value: string) => {
+    fireEvent.change(nameInput(), { target: { value } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  }
+
+  it('keeps the panel open with the typed edits, shows the conflict banner and disables Save', async () => {
+    stubRoutes({ post: () => CONFLICT })
+    const { container } = renderPanel('edit')
+    saveWithName('My rename')
+    const banner = await screen.findByRole('alert')
+    expect(banner).toHaveTextContent(CONFLICT_TEXT)
+    expect(banner.className).toContain('border-danger-text')
+    expect(nameInput().value).toBe('My rename')
+    expect(container.querySelector('dialog')?.hasAttribute('open')).toBe(true)
+    const save = screen.getByRole('button', { name: 'Save changes' })
+    expect(save).toBeDisabled()
+    expect(save.getAttribute('aria-describedby')).toBe(screen.getByText(CONFLICT_TEXT).id)
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled()
+  })
+
+  it('Refresh shows Refreshing…, replaces the draft with the server version and the next save carries its version', async () => {
+    let release: (value: unknown) => void = () => {}
+    const fetchMock = stubRoutes({
+      post: (n) => (n === 1 ? CONFLICT : { status: 200, body: RESULT }),
+      projects: () => new Promise((resolve) => (release = resolve)),
+    })
+    renderPanel('edit')
+    saveWithName('My rename')
+    await screen.findByText(CONFLICT_TEXT)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(await screen.findByRole('button', { name: 'Refreshing…' })).toBeDisabled()
+    release(fresh)
+
+    await waitFor(() => expect(nameInput().value).toBe('Server name'))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+
+    saveWithName('Server name 2')
+    await waitFor(() => expect(postsTo(fetchMock)).toHaveLength(2))
+    expect(JSON.parse(String(postsTo(fetchMock)[1][1]?.body))).toEqual({
+      ops: [{ op: 'task.update', id: PROJECT_ID, patch: { name: 'Server name 2' } }],
+      expected: { [PROJECT_ID]: 8 },
+    })
+  })
+
+  it('shows the deleted banner with Close panel when the refetch no longer holds the deliverable', async () => {
+    stubRoutes({ post: () => CONFLICT, projects: () => ({ ...payload, projects: [otherProject] }) })
+    const { container } = renderPanel('edit')
+    saveWithName('My rename')
+    await screen.findByText(CONFLICT_TEXT)
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+
+    expect(await screen.findByText('This deliverable was deleted by someone else.')).toBeInTheDocument()
+    expect(screen.queryByText(CONFLICT_TEXT)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Close panel' }))
+    await waitFor(() => expect(container.querySelector('dialog')?.hasAttribute('open')).toBe(false))
+  })
+
+  it('shows the deleted banner directly on a 404 NOT_FOUND naming this deliverable', async () => {
+    stubFetch(404, {
+      message: 'Deliverable not found in this workspace.',
+      code: 'NOT_FOUND',
+      errors: [{ code: 'NOT_FOUND', opIndex: 0, id: PROJECT_ID, message: 'Deliverable not found in this workspace.' }],
+    })
+    renderPanel('edit')
+    saveWithName('My rename')
+    expect(await screen.findByText('This deliverable was deleted by someone else.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Close panel' })).toBeInTheDocument()
+  })
+
+  it('treats a 404 that names another entity (a group) as a plain failure with the API message', async () => {
+    stubFetch(404, {
+      message: 'Group not found in this workspace.',
+      code: 'NOT_FOUND',
+      errors: [{ code: 'NOT_FOUND', opIndex: 0, id: GROUP_PLATFORM, message: 'Group not found in this workspace.' }],
+    })
+    renderPanel('edit')
+    saveWithName('My rename')
+    expect(await screen.findByText('Could not save the deliverable. Try again.')).toBeInTheDocument()
+    expect(screen.getByText('Group not found in this workspace.')).toBeInTheDocument()
+    expect(screen.queryByText('This deliverable was deleted by someone else.')).toBeNull()
+  })
+
+  it('shows the forbidden banner on a 403 and invalidates the me query', async () => {
+    stubFetch(403, { message: 'Forbidden' })
+    const { client } = renderPanel('edit')
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    saveWithName('My rename')
+    expect(await screen.findByText("You don't have permission to change this roadmap.")).toBeInTheDocument()
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['me'] })
+  })
+
+  it('shows the failure line and the API message in 12px text-light on any other failure, and Save stays usable', async () => {
+    stubFetch(500, { message: 'The database is down' })
+    const { container } = renderPanel('edit')
+    saveWithName('My rename')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Could not save the deliverable. Try again.')
+    const detail = screen.getByText('The database is down')
+    expect(detail.className).toContain('text-12')
+    expect(detail.className).toContain('text-text-light')
+    expect(nameInput().value).toBe('My rename')
+    expect(container.querySelector('dialog')?.hasAttribute('open')).toBe(true)
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+  })
+
+  it('colors every error message with the danger-text token, never the danger fill color', () => {
+    stubFetch()
+    renderPanel('add')
+    fireEvent.change(nameInput(), { target: { value: 'Billing' } })
+    fireEvent.blur(nameInput())
+    const message = screen.getByText('A deliverable named "Billing" already exists. Names must be unique.')
+    expect(message.className).toContain('text-danger-text')
+    expect(panelSource.match(/\b(text|border)-danger\b(?!-text)/)).toBeNull()
   })
 })
