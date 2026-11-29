@@ -3,7 +3,7 @@
  * Pure: no DOM, no storage, no clock. The caller supplies the bounds and today.
  */
 
-import { parseDDMMYYYY } from './dates.js';
+import { parseDDMMYYYY, formatDDMMYYYY } from './dates.js';
 
 /**
  * One calendar column of the timeline. `date` is the first day the column covers (the first of the month,
@@ -188,6 +188,27 @@ export function calculatePosition(dateStr, months) {
     if (totalDays <= 0) return null;
     const daysFromStart = (date.getTime() - timelineStart.getTime()) / (1000 * 60 * 60 * 24);
     return Math.max(0, Math.min(100, (daysFromStart / totalDays) * 100));
+}
+
+/**
+ * Inverse of calculatePosition: the DD/MM/YYYY day the timeline draws at a horizontal position (0..100).
+ * The position snaps to the nearest whole day and clamps to the visible range (the first day of the first
+ * month to the last day of the last month); it never looks at neighboring milestones. Null for a non-finite
+ * position or an empty timeline.
+ * @param {number} pct
+ * @param {Month[]} months
+ * @returns {string | null}
+ */
+export function positionToDate(pct, months) {
+    if (typeof pct !== 'number' || !Number.isFinite(pct)) return null;
+    if (!months || !months.length) return null;
+    const totalDays = months.reduce((sum, m) => sum + m.daysInMonth, 0);
+    if (totalDays <= 0) return null;
+    const timelineStart = months[0].date;
+    // Rounding to whole days also absorbs the fractional day a DST change adds to calculatePosition's local-time
+    // difference.
+    const offset = Math.max(0, Math.min(totalDays - 1, Math.round((pct / 100) * totalDays)));
+    return formatDDMMYYYY(new Date(timelineStart.getFullYear(), timelineStart.getMonth(), timelineStart.getDate() + offset));
 }
 
 /**
