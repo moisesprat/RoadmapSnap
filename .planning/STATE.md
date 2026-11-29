@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 03
 current_phase_name: Change Engine, Manual Editing & Lite Import
 status: executing
-stopped_at: Completed 03-11-PLAN.md
-last_updated: "2026-11-29T16:05:58.819Z"
+stopped_at: Completed 03-12-PLAN.md
+last_updated: "2026-11-29T16:19:47.309Z"
 last_activity: 2026-11-29
 last_activity_desc: Phase 03 execution started
-state_head: 48ab36e2109897e0914a3711baf419e5226c6c97
+state_head: 469d019ed4c63d1185312f3a87ee603551321cc0
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 47
-  completed_plans: 39
+  completed_plans: 40
   percent: 29
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 03 (Change Engine, Manual Editing & Lite Import) — EXECUTING
-Plan: 12 of 19
+Plan: 13 of 19
 Status: Ready to execute
 Last activity: 2026-11-29 — Phase 03 execution started
 
@@ -96,6 +96,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 03 P09 | 20 min | 2 tasks | 12 files |
 | Phase 03 P10 | 14 min | 3 tasks | 10 files |
 | Phase 03 P11 | 5 min | 3 tasks | 15 files |
+| Phase 03 P12 | 7 min | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -186,6 +187,10 @@ Recent decisions affecting current work:
 - [Phase 03]: 03-10: V15 runs its settings.group_order cleanup with user triggers off, so the migration writes no audit_events; the change-set endpoint is the only roadmap write route
 - [Phase 03]: 03-11: Add deliverable header button opens DeliverablePanel in add mode; viewers get a plain View only badge (role defaults to viewer while /auth/me loads)
 - [Phase 03]: 03-11: editor affordance CSS lives in tokens components.css scoped to .lite-area[data-editable=true], cursor/hover/focus only; postChangeSet is the app's only write method
+- [Phase 03]: Panel snapshots the deliverable and payload when it opens (and on Refresh); Save always sends that snapshot's version, never a later refetched one (T-03-25)
+- [Phase 03]: Panel validation is the core applyOps dry run in the browser; pure draft and change-set logic lives in deliverableDraft.ts
+- [Phase 03]: A 404 shows the deleted banner only when its error list names this deliverable; a 404 about a group is a plain failure
+- [Phase 03]: Tags is a textarea so long tag lists wrap (long-text backstop); danger-colored text uses --color-danger-text, guarded at 4.5:1 across eight themes
 
 ### Pending Todos
 
@@ -221,6 +226,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-29T16:05:58.716Z
-Stopped at: Completed 03-11-PLAN.md
+Last session: 2026-11-29T16:19:47.203Z
+Stopped at: Completed 03-12-PLAN.md
 Resume file: None
