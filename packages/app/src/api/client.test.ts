@@ -27,38 +27,118 @@ describe('ApiClient', () => {
   })
 })
 
-describe('deleteProject', () => {
+const TOKEN = 'header.payload.signature'
+const BODY = { ops: [{ op: 'task.update', id: 'p1', patch: { name: 'New' } }], expected: { p1: 3 } }
+
+describe('request (through postChangeSet)', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
   })
 
-  it('resolves with undefined on the 204 empty body the API answers with (CR-02)', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+  it('posts the change set as JSON to the workspace endpoint and resolves with the parsed result', async () => {
+    const result = { changeSetId: 'c1', created: {}, versions: { p1: 4 }, inverse: [], warnings: [] }
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(result), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
 
-    const client = createApiClient(() => Promise.resolve('header.payload.signature'))
+    const client = createApiClient(() => Promise.resolve(TOKEN))
 
-    await expect(client.deleteProject('p1')).resolves.toBeUndefined()
-    expect(fetchMock).toHaveBeenCalledWith('/api/v1/projects/p1', expect.objectContaining({ method: 'DELETE' }))
+    await expect(client.postChangeSet('w1', BODY)).resolves.toEqual(result)
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/workspaces/w1/changesets',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify(BODY) }),
+    )
+  })
+
+  it('resolves with undefined on a 204 empty body (CR-02)', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })))
+
+    const client = createApiClient(() => Promise.resolve(TOKEN))
+
+    await expect(client.postChangeSet('w1', BODY)).resolves.toBeUndefined()
   })
 
   it('still parses JSON for responses that have a body', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ projects: [] }), { status: 200 })))
 
-    const client = createApiClient(() => Promise.resolve('header.payload.signature'))
+    const client = createApiClient(() => Promise.resolve(TOKEN))
 
     await expect(client.getWorkspaceProjects('w1')).resolves.toEqual({ projects: [] })
   })
 
-  it('still reports an API error for a failed delete', async () => {
+  it('rejects a failed request with its status and message (CR-02)', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue(new Response(JSON.stringify({ message: 'Project not found' }), { status: 404 })),
+      vi.fn().mockResolvedValue(new Response(JSON.stringify({ message: 'Workspace not found' }), { status: 404 })),
     )
 
-    const client = createApiClient(() => Promise.resolve('header.payload.signature'))
+    const client = createApiClient(() => Promise.resolve(TOKEN))
 
-    await expect(client.deleteProject('p1')).rejects.toMatchObject({ status: 404, message: 'Project not found' })
+    await expect(client.postChangeSet('w1', BODY)).rejects.toMatchObject({ status: 404, message: 'Workspace not found' })
+  })
+
+  it('carries the API code and the errors array of a 409 CONFLICT', async () => {
+    const errors = [{ code: 'CONFLICT', id: 'p1', expected: 3, actual: 4, message: 'Changed by someone else' }]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: 'Conflict', message: 'Changed by someone else', code: 'CONFLICT', errors }), {
+          status: 409,
+        }),
+      ),
+    )
+
+    const client = createApiClient(() => Promise.resolve(TOKEN))
+    const failure = await client.postChangeSet('w1', BODY).catch((e: unknown) => e)
+
+    expect(failure).toBeInstanceOf(ApiError)
+    expect(failure).toMatchObject({ status: 409, code: 'CONFLICT', message: 'Changed by someone else' })
+    expect((failure as ApiError).details).toEqual(errors)
+  })
+
+  it('carries code CYCLE and the loop errors of a 422', async () => {
+    const errors = [{ code: 'CYCLE', loop: ['A', 'B', 'A'], message: 'A depends on B depends on A' }]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: 'Unprocessable Entity', message: 'Cycle', code: 'CYCLE', errors }), {
+          status: 422,
+        }),
+      ),
+    )
+
+    const client = createApiClient(() => Promise.resolve(TOKEN))
+    const failure = (await client.postChangeSet('w1', BODY).catch((e: unknown) => e)) as ApiError
+
+    expect(failure.status).toBe(422)
+    expect(failure.code).toBe('CYCLE')
+    expect(failure.details).toEqual(errors)
+  })
+
+  it('leaves code undefined and falls back message, then error, then statusText', async () => {
+    const respond = (body: string, statusText: string) =>
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status: 500, statusText })))
+    const client = createApiClient(() => Promise.resolve(TOKEN))
+    const failure = async () => (await client.postChangeSet('w1', BODY).catch((e: unknown) => e)) as ApiError
+
+    respond(JSON.stringify({ message: 'From message', error: 'Internal Server Error' }), 'Server Error')
+    expect(await failure()).toMatchObject({ code: undefined, details: undefined, message: 'From message' })
+
+    respond(JSON.stringify({ error: 'Internal Server Error' }), 'Server Error')
+    expect(await failure()).toMatchObject({ code: undefined, message: 'Internal Server Error' })
+
+    respond(JSON.stringify({}), 'Server Error')
+    expect(await failure()).toMatchObject({ code: undefined, message: 'Server Error' })
+  })
+
+  it('keeps the status text when the error body is not JSON', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>Bad gateway</html>', { status: 502, statusText: 'Bad Gateway' })))
+
+    const client = createApiClient(() => Promise.resolve(TOKEN))
+    const failure = (await client.postChangeSet('w1', BODY).catch((e: unknown) => e)) as ApiError
+
+    expect(failure).toMatchObject({ status: 502, message: 'Bad Gateway' })
+    expect(failure.code).toBeUndefined()
+    expect(failure.details).toBeUndefined()
   })
 })
 
