@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 03
 current_phase_name: Change Engine, Manual Editing & Lite Import
 status: executing
-stopped_at: Completed 03-14-PLAN.md
-last_updated: "2026-11-29T16:31:35.295Z"
+stopped_at: Completed 03-13-PLAN.md
+last_updated: "2026-12-05T06:11:23.618Z"
 last_activity: 2026-11-29
 last_activity_desc: Phase 03 execution started
-state_head: ad7066738f396cae7cb0bdcd69e80d752fc580fb
+state_head: 3b91f7bed302b91338c80aabffce41a312f1ff6d
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 47
-  completed_plans: 41
+  completed_plans: 42
   percent: 29
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 03 (Change Engine, Manual Editing & Lite Import) — EXECUTING
-Plan: 14 of 19
+Plan: 15 of 19
 Status: Ready to execute
 Last activity: 2026-11-29 — Phase 03 execution started
 
@@ -98,6 +98,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 03 P11 | 5 min | 3 tasks | 15 files |
 | Phase 03 P12 | 7 min | 3 tasks | 7 files |
 | Phase 03 P14 | 8 min | 3 tasks | 13 files |
+| Phase 03 P13 | 25 min | 3 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -195,6 +196,8 @@ Recent decisions affecting current work:
 - [Phase 03]: 03-14: ChangeSetResult.inverse is typed { ops, expected } (the API's wire shape); Undo posts it unchanged through useChangeSet
 - [Phase 03]: 03-14: useUndoToast is a no-op without a provider; an undo refused with 409 CONFLICT becomes a persistent role=alert toast with Refresh and writes nothing
 - [Phase 03]: 03-14: ConfirmDialog stops cancel and close propagation, because React bubbles them from the nested dialog into the side panel
+- [Phase 03]: 03-13: the 500-op cap stays in v1; a Lite import over it is refused with a blocking TOO_LARGE report error and the confirm response message is that text (no raising, no splitting)
+- [Phase 03]: 03-13: the 512 KiB upload limit is a handler byte check so it answers 413 (a schema maxLength would answer 400)
 
 ### Pending Todos
 
@@ -230,6 +233,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-29T16:31:35.187Z
-Stopped at: Completed 03-14-PLAN.md
+Last session: 2026-12-05T06:11:23.517Z
+Stopped at: Completed 03-13-PLAN.md
 Resume file: None
