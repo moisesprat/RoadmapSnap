@@ -9,6 +9,8 @@ import DeliverablePanel from './DeliverablePanel'
 import GroupsDialog from './GroupsDialog'
 import { UndoToastProvider } from './UndoToast'
 import SaasHeader from '../layout/SaasHeader'
+// The source as text, for the banned-utility check below (Vite's ?raw import; the app has no node types).
+import dialogSource from './GroupsDialog.tsx?raw'
 import { Auth0TestProvider } from '../../test/auth0Stub'
 import { useWorkspaceProjects } from '../../hooks/useWorkspace'
 import type { ApiGroup, ApiProject, ApiWorkspaceWithProjects } from '../../api/client'
@@ -527,5 +529,12 @@ describe('GroupsDialog failures', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add group' }))
     expect(within(dialog).getByText('Enter a group name.')).toBeInTheDocument()
     expect(changeSetPosts(fetchMock)).toHaveLength(0)
+  })
+})
+
+describe('GroupsDialog styling', () => {
+  it('uses only the UI-SPEC scale (text 12/14/18, weights 400/600, spacing 1/2/4/6)', () => {
+    const banned = /\btext-(xs|sm|base|lg)\b|\bfont-(medium|bold|normal|semibold)\b|\bpx-(3|5)\b|\bpy-(1\.5|3)\b|\bgap-(5|sm|lg)\b/
+    expect(dialogSource.match(banned)).toBeNull()
   })
 })

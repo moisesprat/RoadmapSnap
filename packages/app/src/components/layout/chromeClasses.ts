@@ -20,6 +20,9 @@ export const textDangerButton = `h-8 rounded-sm px-2 text-14 font-400 text-dange
 /** A neutral action that is text only: Clear date next to a date input. */
 export const textButton = `h-8 shrink-0 rounded-sm px-2 text-14 font-400 text-text-dark hover:underline ${focusRing} ${disabled}`
 
+/** An icon-only 32px action: Move up and Move down in a groups row. The accessible name comes from aria-label. */
+export const iconButton = `flex h-8 w-8 shrink-0 items-center justify-center rounded-sm text-text-dark hover:bg-bg-secondary ${focusRing} ${disabled}`
+
 /** Text input, select and date input. */
 export const fieldInput = `h-8 w-full rounded-sm border border-border bg-bg-white px-2 text-14 font-400 text-text-dark placeholder:text-text-light ${focusRing} ${disabled}`
 
