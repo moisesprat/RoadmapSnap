@@ -9,7 +9,7 @@ findings:
     title: "Undo does not restore group order when `group.move` and `group.delete` are in one change set"
   - id: WR-02
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "Undo of a delete cannot restore display order, and gives the deliverable a new id and version 1"
   - id: WR-03
     severity: warning
@@ -17,7 +17,7 @@ findings:
     title: "V15 drops `projects.group_name` and `settings.group_order` irreversibly, with no check that V14 backfilled"
   - id: WR-04
     severity: warning
-    disposition: open
+    disposition: skipped
     title: "\"Import Lite config\" is disabled until a workspace exists, which dead-ends an editor with zero workspaces"
   - id: WR-05
     severity: warning
@@ -47,9 +47,9 @@ findings:
     severity: info
     disposition: open
     title: "Each project edit writes two UPDATEs (and two audit rows) per change set"
-open: 8
+open: 6
 total: 11
-recorded: 2026-12-05T18:27:29.306Z
+recorded: 2026-12-05T18:27:40.783Z
 ---
 
 # Phase 03: Code Review Disposition
@@ -57,9 +57,9 @@ recorded: 2026-12-05T18:27:29.306Z
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
 | WR-01 | warning | fixed | 03-REVIEW-FIX.md |
-| WR-02 | warning | open | - |
+| WR-02 | warning | fixed | 03-REVIEW-FIX.md |
 | WR-03 | warning | fixed | 03-REVIEW-FIX.md |
-| WR-04 | warning | open | - |
+| WR-04 | warning | skipped | 03-REVIEW-FIX.md |
 | WR-05 | warning | fixed | 03-REVIEW-FIX.md |
 | IN-01 | info | open | - |
 | IN-02 | info | open | - |
