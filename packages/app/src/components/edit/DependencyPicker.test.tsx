@@ -182,3 +182,184 @@ describe('DependencyPicker tracer (EDIT-04): pick a blocker by name and Save sto
     expect(within(listbox).queryByText('Customer Portal')).toBeNull()
   })
 })
+
+// ---- From and To milestones, duplicates and inline loop detection (D-08, D-09) -----------------------------------------
+
+const rowOf = (blocker: string) =>
+  screen.getByRole('button', { name: `Remove dependency on ${blocker}` }).closest('li') as HTMLElement
+
+const A_ID = id(201)
+const B_ID = id(202)
+// A already depends on B (B's M1 gates A's M1), so a default dependency of B on A would close the loop A -> B -> A.
+const projectA = makeProject({
+  id: A_ID,
+  name: 'A',
+  dependencies: [{ task: 'B', task_id: B_ID, from: 'M1' }],
+})
+const projectB = makeProject({ id: B_ID, name: 'B' })
+const LOOP_MESSAGE = 'Would create a loop: A (M3) → B (M1) → A'
+
+describe('DependencyPicker milestones (D-08)', () => {
+  it('offers Last and First milestone naming the real keys, then every milestone, and never a state', () => {
+    stubFetch()
+    renderPanel('edit', thisProject, [thisProject, lake])
+    addBlocker('Data Lake')
+    const row = rowOf('Data Lake')
+    const labels = (name: string) =>
+      within(within(row).getByLabelText(name)).getAllByRole('option').map((option) => option.textContent)
+    expect(labels('From milestone')).toEqual([
+      'Last milestone (M3)',
+      'Design Done (M1)',
+      'Build Done (M2)',
+      'Go Live (M3)',
+    ])
+    expect(labels('To milestone')).toEqual([
+      'First milestone (M1)',
+      'Design Done (M1)',
+      'Build Done (M2)',
+      'Go Live (M3)',
+    ])
+    expect(within(row).queryByText(/Build \(S1\)/)).toBeNull()
+  })
+
+  it('shows the summary for the defaults and updates it, and the ops, when a milestone is chosen', async () => {
+    const fetchMock = stubFetch()
+    renderPanel('edit', thisProject, [thisProject, lake])
+    addBlocker('Data Lake')
+    const row = rowOf('Data Lake')
+    expect(within(row).getByText('Data Lake (M3) → Customer Portal (M1)')).toBeInTheDocument()
+    fireEvent.change(within(row).getByLabelText('From milestone'), { target: { value: 'M2' } })
+    fireEvent.change(within(row).getByLabelText('To milestone'), { target: { value: 'M3' } })
+    expect(within(row).getByText('Data Lake (M2) → Customer Portal (M3)')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(postedBodies(fetchMock)).toHaveLength(1))
+    expect(postedBodies(fetchMock)[0].ops).toEqual([
+      { op: 'dependency.add', task: THIS_ID, dependsOn: LAKE_ID, fromMilestone: 'M2', toMilestone: 'M3' },
+    ])
+  })
+
+  it('stores a choice of the default option as null again', async () => {
+    const fetchMock = stubFetch()
+    renderPanel('edit', thisProject, [thisProject, lake])
+    addBlocker('Data Lake')
+    const row = rowOf('Data Lake')
+    fireEvent.change(within(row).getByLabelText('From milestone'), { target: { value: 'M2' } })
+    fireEvent.change(within(row).getByLabelText('From milestone'), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(postedBodies(fetchMock)).toHaveLength(1))
+    expect(postedBodies(fetchMock)[0].ops[0]).toMatchObject({ fromMilestone: null, toMilestone: null })
+  })
+})
+
+describe('DependencyPicker loops (D-09)', () => {
+  it('marks the row that closes a loop: danger border, the exact message as an alert, aria-invalid, Save disabled', () => {
+    stubFetch()
+    renderPanel('edit', projectB, [projectA, projectB])
+    addBlocker('A')
+    const row = rowOf('A')
+    const alert = within(row).getByRole('alert')
+    expect(alert).toHaveTextContent(LOOP_MESSAGE)
+    expect(row.className).toContain('border-danger')
+    expect(row.className).not.toContain('border-border')
+    const from = within(row).getByLabelText('From milestone')
+    expect(from).toHaveAttribute('aria-invalid', 'true')
+    expect(from).toHaveAttribute('aria-describedby', alert.id)
+    const save = screen.getByRole('button', { name: 'Save changes' })
+    expect(save).toBeDisabled()
+    expect(save).toHaveAttribute('aria-describedby', alert.id)
+  })
+
+  it('shows no loop message while the row is clean, and Save is enabled', () => {
+    stubFetch()
+    renderPanel('edit', projectB, [projectA, projectB])
+    addBlocker('A')
+    fireEvent.change(within(rowOf('A')).getByLabelText('To milestone'), { target: { value: 'M2' } })
+    expect(within(rowOf('A')).queryByRole('alert')).toBeNull()
+    expect(rowOf('A').className).not.toContain('border-danger')
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+  })
+
+  it('re-enables Save when the row is changed so the loop disappears, or when the row is removed', () => {
+    stubFetch()
+    renderPanel('edit', projectB, [projectA, projectB])
+    addBlocker('A')
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    fireEvent.change(within(rowOf('A')).getByLabelText('To milestone'), { target: { value: 'M2' } })
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+    fireEvent.change(within(rowOf('A')).getByLabelText('To milestone'), { target: { value: '' } })
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove dependency on A' }))
+    expect(screen.queryByText(LOOP_MESSAGE)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled() // nothing changed, but not for a loop
+  })
+})
+
+describe('DependencyPicker duplicates', () => {
+  const withEdge = makeProject({ ...thisProject, dependencies: [{ task: 'Data Lake', task_id: LAKE_ID }] })
+
+  it('refuses the same blocker with the same From and To twice, and blocks Save', () => {
+    stubFetch()
+    renderPanel('edit', withEdge, [withEdge, lake])
+    addBlocker('Data Lake')
+    const rows = screen.getAllByRole('button', { name: 'Remove dependency on Data Lake' })
+    expect(rows).toHaveLength(2)
+    const second = rows[1].closest('li') as HTMLElement
+    const alert = within(second).getByRole('alert')
+    expect(alert).toHaveTextContent('Data Lake is already a dependency with these milestones.')
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Save changes' })).toHaveAttribute('aria-describedby', alert.id)
+  })
+
+  it('allows the same blocker with different milestones', async () => {
+    const fetchMock = stubFetch()
+    renderPanel('edit', withEdge, [withEdge, lake])
+    addBlocker('Data Lake')
+    const second = screen.getAllByRole('button', { name: 'Remove dependency on Data Lake' })[1].closest('li') as HTMLElement
+    fireEvent.change(within(second).getByLabelText('From milestone'), { target: { value: 'M1' } })
+    expect(within(second).queryByRole('alert')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(postedBodies(fetchMock)).toHaveLength(1))
+    expect(postedBodies(fetchMock)[0].ops).toEqual([
+      { op: 'dependency.add', task: THIS_ID, dependsOn: LAKE_ID, fromMilestone: 'M1', toMilestone: null },
+    ])
+  })
+})
+
+describe('DependencyPicker server loop answer (D-09)', () => {
+  const cycleBody = (opIndex: number) => ({
+    error: 'Unprocessable Entity',
+    message: 'Would create a loop: Data Lake (M3) → Customer Portal (M1) → Data Lake',
+    code: 'CYCLE',
+    errors: [
+      { code: 'CYCLE', opIndex, message: 'Would create a loop: Data Lake (M3) → Customer Portal (M1) → Data Lake' },
+    ],
+  })
+
+  it('shows a 422 CYCLE message under the row it names, not as the generic failure, and blocks a resend', async () => {
+    stubFetch(422, cycleBody(0))
+    renderPanel('edit', thisProject, [thisProject, lake])
+    addBlocker('Data Lake')
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    const message = await screen.findByText('Would create a loop: Data Lake (M3) → Customer Portal (M1) → Data Lake')
+    expect(rowOf('Data Lake')).toContainElement(message)
+    expect(message.closest('[role="alert"]')).not.toBeNull()
+    expect(rowOf('Data Lake').className).toContain('border-danger')
+    expect(screen.queryByText('Could not save the deliverable. Try again.')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    // Changing the row clears the server's answer: it described the change set that was sent.
+    fireEvent.change(within(rowOf('Data Lake')).getByLabelText('To milestone'), { target: { value: 'M2' } })
+    expect(screen.queryByText(/Would create a loop/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+  })
+
+  it('shows it under the section when no row matches', async () => {
+    stubFetch(422, cycleBody(9))
+    renderPanel('edit', thisProject, [thisProject, lake])
+    addBlocker('Data Lake')
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    const message = await screen.findByText(/Would create a loop/)
+    expect(rowOf('Data Lake')).not.toContainElement(message)
+    expect(message.closest('section')).toHaveTextContent('Depends on')
+    expect(message.closest('[role="alert"]')).not.toBeNull()
+  })
+})
