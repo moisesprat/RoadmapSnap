@@ -29,8 +29,8 @@ function answer(status: number, body: unknown) {
 /** A File whose text() answers `text` (jsdom's Blob has no text()) and whose size can be set for the size limits. */
 function makeFile(name: string, text: string, size?: number): File {
   const file = new File([text], name, { type: 'text/javascript' })
-  Object.defineProperty(file, 'text', { value: async () => text })
-  if (size !== undefined) Object.defineProperty(file, 'size', { value: size })
+  Object.defineProperty(file, 'text', { value: async () => text, configurable: true, writable: true })
+  if (size !== undefined) Object.defineProperty(file, 'size', { value: size, configurable: true })
   return file
 }
 
@@ -46,9 +46,9 @@ function previewBody(overrides: Partial<LiteImportPreview> = {}): LiteImportPrev
 interface Server {
   workspaces: { id: string; name: string; slug: string }[]
   /** The answer of POST /imports/lite/preview. */
-  preview: () => { status: number; body: unknown }
+  preview: () => { status: number; body: unknown } | Promise<{ status: number; body: unknown }>
   /** The answer of POST /imports/lite; the default adds the workspace to the list. */
-  confirm?: (body: { name: string }) => { status: number; body: unknown }
+  confirm?: (body: { name: string }) => { status: number; body: unknown } | Promise<{ status: number; body: unknown }>
   previewPosts: { filename: string; source: string }[]
   confirmPosts: { name: string; filename: string; source: string }[]
 }
@@ -68,14 +68,14 @@ function stubServer(server: Server) {
     if (path.endsWith('/auth/me')) return answer(200, ME)
     if (path.endsWith('/imports/lite/preview') && init?.method === 'POST') {
       server.previewPosts.push(JSON.parse(String(init.body)))
-      const reply = server.preview()
+      const reply = await server.preview()
       return answer(reply.status, reply.body)
     }
     if (path.endsWith('/imports/lite') && init?.method === 'POST') {
       const body = JSON.parse(String(init.body)) as Server['confirmPosts'][number]
       server.confirmPosts.push(body)
       if (server.confirm) {
-        const reply = server.confirm(body)
+        const reply = await server.confirm(body)
         return answer(reply.status, reply.body)
       }
       const workspace = { id: NEW_WORKSPACE_ID, name: body.name, slug: 'imported-abc123' }
@@ -375,5 +375,236 @@ describe('ImportDialog counts, name and preview (D-20)', () => {
     fireEvent.change(search('dialog'), { target: { value: 'zzz' } })
     expect(search('dialog').value).toBe('zzz')
     expect(search('#page').value).toBe('')
+  })
+})
+
+describe('ImportDialog choose step (D-18)', () => {
+  it('shows the dropzone copy and the hint', () => {
+    stubServer(newServer())
+    renderDialog()
+    const dialog = document.querySelector('dialog') as HTMLElement
+    expect(within(dialog).getByText('Drop config.js here or')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Choose file' })).toBeInTheDocument()
+    expect(within(dialog).getByText('Accepts .js up to 512 KB.')).toBeInTheDocument()
+    expect(within(dialog).getByText(/^Choose the config\.js you use with RoadmapSnap Lite\./)).toBeInTheDocument()
+    expect(document.querySelector('dialog input[type="file"]')?.getAttribute('accept')).toBe('.js')
+  })
+
+  it('highlights the dropzone border with text-dark, never accent, while a file is dragged over it', () => {
+    stubServer(newServer())
+    renderDialog()
+    const zone = screen.getByText('Drop config.js here or').parentElement as HTMLElement
+    expect(zone.className).toContain('border-dashed')
+    expect(zone.className).toContain('border-border')
+    fireEvent.dragOver(zone)
+    expect(zone.className).toContain('border-text-dark')
+    expect(zone.className).not.toContain('border-accent')
+    expect(zone.className).not.toContain('border-border')
+    fireEvent.dragLeave(zone)
+    expect(zone.className).toContain('border-border')
+    expect(zone.className).not.toContain('border-text-dark')
+  })
+
+  it('starts parsing a dropped file', async () => {
+    const server = newServer()
+    stubServer(server)
+    renderDialog()
+    const zone = screen.getByText('Drop config.js here or').parentElement as HTMLElement
+    fireEvent.drop(zone, { dataTransfer: { files: [makeFile('config.js', SOURCE)] } })
+    await screen.findByLabelText('Workspace name')
+    expect(server.previewPosts).toEqual([{ filename: 'config.js', source: SOURCE }])
+  })
+
+  it('refuses a file that is not .js without calling the API', async () => {
+    const server = newServer()
+    stubServer(server)
+    renderDialog()
+    chooseFile(makeFile('notes.txt', 'hello'))
+    expect(await screen.findByText('Choose a .js file.')).toBeInTheDocument()
+    expect(server.previewPosts).toEqual([])
+    expect(screen.getByRole('button', { name: 'Choose file' })).toBeInTheDocument()
+  })
+
+  it('refuses a file over 512 KB by its size, before reading it, without calling the API', async () => {
+    const server = newServer()
+    stubServer(server)
+    renderDialog()
+    const big = makeFile('config.js', 'x', 600 * 1024)
+    const read = vi.spyOn(big, 'text')
+    chooseFile(big)
+    expect(await screen.findByText('This file is larger than 512 KB. Choose a smaller file.')).toBeInTheDocument()
+    expect(read).not.toHaveBeenCalled()
+    expect(server.previewPosts).toEqual([])
+  })
+
+  it('accepts a file of exactly 512 KB', async () => {
+    const server = newServer()
+    stubServer(server)
+    renderDialog()
+    chooseFile(makeFile('config.js', SOURCE, 512 * 1024))
+    await screen.findByLabelText('Workspace name')
+    expect(server.previewPosts).toHaveLength(1)
+  })
+
+  it('says the file could not be read when File.text() rejects', async () => {
+    const server = newServer()
+    stubServer(server)
+    renderDialog()
+    const file = makeFile('config.js', SOURCE)
+    Object.defineProperty(file, 'text', { value: async () => Promise.reject(new Error('unreadable')), configurable: true })
+    chooseFile(file)
+    expect(await screen.findByText('Could not read the file. Try again.')).toBeInTheDocument()
+    expect(server.previewPosts).toEqual([])
+  })
+
+  it('clears an earlier file error when another file is chosen', async () => {
+    stubServer(newServer())
+    renderDialog()
+    chooseFile(makeFile('notes.txt', 'hello'))
+    await screen.findByText('Choose a .js file.')
+    chooseFile(makeFile('config.js', SOURCE))
+    await screen.findByLabelText('Workspace name')
+    expect(screen.queryByText('Choose a .js file.')).toBeNull()
+  })
+})
+
+describe('ImportDialog reading step (UI-SPEC loading: import parsing)', () => {
+  it('shows Reading {file name}… with aria-busy and the reduced skeleton while the server answers', async () => {
+    const server = newServer()
+    let release: (reply: { status: number; body: unknown }) => void = () => {}
+    server.preview = () => new Promise((resolve) => (release = resolve))
+    stubServer(server)
+    renderDialog()
+    chooseFile(makeFile('my config.js', SOURCE))
+    const line = await screen.findByText('Reading my config.js…')
+    const busy = line.closest('[aria-busy="true"]') as HTMLElement
+    expect(busy).not.toBeNull()
+    const blocks = Array.from(busy.querySelectorAll('.saas-skeleton-block')) as HTMLElement[]
+    expect(blocks.map((b) => parseInt(b.style.height, 10))).toEqual([24, 96, 128])
+    expect(screen.queryByRole('button', { name: 'Choose file' })).toBeNull()
+
+    release({ status: 200, body: previewBody() })
+    await screen.findByLabelText('Workspace name')
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull()
+  })
+
+  it("shows the API's message when the server refuses the file as too large (413)", async () => {
+    const server = newServer()
+    server.preview = () => ({ status: 413, body: { error: 'Payload Too Large', message: 'This file is larger than 512 KiB. Choose a smaller file.', code: 'FILE_TOO_LARGE' } })
+    stubServer(server)
+    renderDialog()
+    chooseFile(makeFile('config.js', SOURCE))
+    expect(await screen.findByText('This file is larger than 512 KiB. Choose a smaller file.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Choose file' })).toBeInTheDocument()
+  })
+
+  it('falls back to the read-failure text when the preview request fails', async () => {
+    const server = newServer()
+    server.preview = () => ({ status: 500, body: { message: 'boom' } })
+    stubServer(server)
+    renderDialog()
+    chooseFile(makeFile('config.js', SOURCE))
+    expect(await screen.findByText('Could not read the file. Try again.')).toBeInTheDocument()
+  })
+})
+
+describe('ImportDialog review footer and create (D-21)', () => {
+  it('returns to the choose step with Choose another file and discards the parse', async () => {
+    const { dialog } = await openReview(reportBody([], []))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Choose another file' }))
+    expect(within(dialog).getByRole('button', { name: 'Choose file' })).toBeInTheDocument()
+    expect(within(dialog).queryByLabelText('Workspace name')).toBeNull()
+    expect(dialog.querySelector('.lite-area')).toBeNull()
+  })
+
+  it('closes during review without asking anything', async () => {
+    const { dialog, onClose } = await openReview(reportBody([], []))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close import dialog' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(document.querySelectorAll('dialog')).toHaveLength(1)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it('drops the parse when the dialog is closed and opened again', async () => {
+    const server = newServer()
+    stubServer(server)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const element = (open: boolean) => (
+      <Auth0TestProvider>
+        <QueryClientProvider client={client}>
+          <ImportDialog open={open} today="15/04/2026" theme="light" onThemeChange={() => {}} onClose={() => {}} onImported={() => {}} />
+        </QueryClientProvider>
+      </Auth0TestProvider>
+    )
+    const { rerender } = render(element(true))
+    chooseFile(makeFile('config.js', SOURCE))
+    await screen.findByLabelText('Workspace name')
+    rerender(element(false))
+    rerender(element(true))
+    expect(screen.queryByLabelText('Workspace name')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Choose file' })).toBeInTheDocument()
+  })
+
+  it('keeps the review step, the parse and the name when the create fails, and says so', async () => {
+    const server = newServer()
+    server.confirm = () => ({ status: 500, body: { message: 'boom' } })
+    stubServer(server)
+    renderDialog()
+    chooseFile(makeFile('config.js', SOURCE))
+    const name = await screen.findByLabelText('Workspace name')
+    fireEvent.change(name, { target: { value: 'Mine' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Could not create the workspace. Try again.')
+    expect(screen.getByLabelText('Workspace name')).toHaveValue('Mine')
+    expect(document.querySelector('dialog .lite-area')).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Create workspace' })).toBeEnabled()
+  })
+
+  it("shows the API's own message as a blocking error when the server refuses the import (422 IMPORT_INVALID, the 500-change cap)", async () => {
+    const tooLarge = 'This file needs 501 changes to import and at most 500 are allowed at once.'
+    const server = newServer()
+    server.confirm = () => ({
+      status: 422,
+      body: { error: 'Unprocessable Entity', message: tooLarge, code: 'IMPORT_INVALID', errors: [{ code: 'TOO_LARGE', message: tooLarge, path: null, line: null }] },
+    })
+    stubServer(server)
+    renderDialog()
+    chooseFile(makeFile('config.js', SOURCE))
+    await screen.findByLabelText('Workspace name')
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(tooLarge)
+    expect(alert).not.toHaveTextContent('Try again')
+  })
+
+  it('reads Creating… and disables every control while the create is pending, and blocks Escape', async () => {
+    const server = newServer()
+    let release: (reply: { status: number; body: unknown }) => void = () => {}
+    server.confirm = () => new Promise((resolve) => (release = resolve))
+    stubServer(server)
+    renderDialog()
+    chooseFile(makeFile('config.js', SOURCE))
+    await screen.findByLabelText('Workspace name')
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }))
+    const creating = await screen.findByRole('button', { name: 'Creating…' })
+    expect(creating).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Choose another file' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Close import dialog' })).toBeDisabled()
+    const dialog = document.querySelector('dialog') as HTMLElement
+    const escape = new Event('cancel', { cancelable: true })
+    dialog.dispatchEvent(escape)
+    expect(escape.defaultPrevented).toBe(true)
+
+    release({ status: 201, body: { workspace: { id: NEW_WORKSPACE_ID, name: 'Imported roadmap', slug: 's' } } })
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Creating…' })).toBeNull())
+  })
+
+  it('lets Escape close the dialog when nothing is pending', async () => {
+    await openReview(reportBody([], []))
+    const dialog = document.querySelector('dialog') as HTMLElement
+    const escape = new Event('cancel', { cancelable: true })
+    dialog.dispatchEvent(escape)
+    expect(escape.defaultPrevented).toBe(false)
   })
 })
