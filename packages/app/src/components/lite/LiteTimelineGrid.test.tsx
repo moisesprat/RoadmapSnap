@@ -5,6 +5,7 @@ import { fireEvent, render } from '@testing-library/react'
 import { LiteTimelineGrid } from './LiteTimelineGrid'
 import { normalizeHtmlString, normalizeMarkup } from '../../test/goldenMarkup'
 import { liteModelFor } from '../../test/liteRenderer'
+import { firePointer } from '../../test/pointer'
 // @ts-ignore Lite fixtures are plain JavaScript without declarations
 import { minimalConfig } from '../../../../../tests/fixtures/config.minimal.js'
 // @ts-ignore
@@ -238,5 +239,48 @@ describe('LiteTimelineGrid edit entry points (D-01, D-04)', () => {
     fireEvent.click(label)
     fireEvent.click(container.querySelector('.gantt-bar') as Element)
     expect(onEditRow).not.toHaveBeenCalled()
+  })
+})
+
+describe('LiteTimelineGrid marker press (D-06)', () => {
+  it('passes the deliverable name, the marker key and its short label to onMarkerPointerDown, for editors only', async () => {
+    const { roadmapModel } = await liteModelFor(fixtures.complex)
+    const onMarkerPointerDown = vi.fn()
+    const { container } = render(
+      <LiteTimelineGrid
+        model={roadmapModel.timeline}
+        onToggleGroup={noop}
+        onToggleGraph={noop}
+        editable
+        onMarkerPointerDown={onMarkerPointerDown}
+      />,
+    )
+    const row = Array.from(container.querySelectorAll('.data-source-row')).find((r) => r.querySelector('.milestone-marker'))!
+    const rowName = (row.querySelector('.source-name-text')!.textContent ?? '').trim()
+    const modelRow = roadmapModel.timeline.sections.flatMap((s: any) => s.rows).find((r: any) => r.name === rowName)
+    const marker = row.querySelector('.milestone-marker') as HTMLElement
+    firePointer(marker, 'pointerdown', { clientX: 10, clientY: 10 })
+    expect(onMarkerPointerDown).toHaveBeenCalledTimes(1)
+    expect(onMarkerPointerDown.mock.calls[0][1]).toEqual({
+      name: rowName,
+      key: modelRow.markers[0].key,
+      short: modelRow.markers[0].short,
+    })
+  })
+
+  it('attaches nothing to markers when editable is false, even with a handler', async () => {
+    const { roadmapModel } = await liteModelFor(fixtures.complex)
+    const onMarkerPointerDown = vi.fn()
+    const { container } = render(
+      <LiteTimelineGrid
+        model={roadmapModel.timeline}
+        onToggleGroup={noop}
+        onToggleGraph={noop}
+        editable={false}
+        onMarkerPointerDown={onMarkerPointerDown}
+      />,
+    )
+    firePointer(container.querySelector('.milestone-marker') as Element, 'pointerdown', { clientX: 10, clientY: 10 })
+    expect(onMarkerPointerDown).not.toHaveBeenCalled()
   })
 })

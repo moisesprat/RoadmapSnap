@@ -4,10 +4,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import DashboardPage from './DashboardPage'
+import { generateMonths, liteToIso, positionToDate } from '@roadmapsnap/core'
 import { Auth0TestProvider } from '../test/auth0Stub'
 import type { Auth0TestProviderProps } from '../test/auth0Stub'
 import { normalizeMarkup } from '../test/goldenMarkup'
 import { liteModelFor, loadLiteRenderers } from '../test/liteRenderer'
+import { firePointer } from '../test/pointer'
 // @ts-ignore Lite fixtures are plain JavaScript without declarations
 import { minimalConfig } from '../../../../tests/fixtures/config.minimal.js'
 // @ts-ignore
@@ -429,5 +431,90 @@ describe('DashboardPage header actions (D-02, D-04)', () => {
     const badge = screen.getByText('View only')
     expect(badge).toHaveAttribute('title', 'You can view this roadmap but not change it.')
     expect(screen.queryByRole('button', { name: 'Add deliverable' })).toBeNull()
+  })
+})
+
+describe('DashboardPage milestone drag (D-06)', () => {
+  type Project = { id: string; name: string; version: number; milestones: Record<string, string | null> }
+  const payload = () => roadmapToApi(minimalConfig) as { projects: Project[] }
+  const TRACK = { left: 260, width: 740 }
+
+  // jsdom has no layout: every timeline track is 740px wide starting at x=260, and every other box is empty.
+  function mockTrackRects() {
+    return vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const left = this.classList.contains('timeline-track') ? TRACK.left : 0
+      const width = this.classList.contains('timeline-track') ? TRACK.width : 0
+      return { left, top: 0, width, height: 0, right: left + width, bottom: 0, x: left, y: 0, toJSON() {} } as DOMRect
+    })
+  }
+
+  async function alphaMarker(container: HTMLElement) {
+    await waitFor(() => expect(container.querySelector('.milestone-marker')).not.toBeNull())
+    const row = Array.from(container.querySelectorAll('.data-source-row')).find(
+      (r) => (r.querySelector('.source-name-text')?.textContent ?? '').trim() === 'Task Alpha',
+    ) as Element
+    return row.querySelector('.milestone-marker.m0') as HTMLElement
+  }
+
+  it('saves one milestone.set with the loaded version for the day at the release position, then shows the Moved toast', async () => {
+    const restore = mockTrackRects()
+    const fetchMock = stubApi({ workspaces: ONE_WORKSPACE, projects: payload() })
+    const { container } = renderPage()
+    const marker = await alphaMarker(container)
+    const alpha = payload().projects.find((p) => p.name === 'Task Alpha') as Project
+
+    const anchorPct = parseFloat(marker.style.left)
+    const startX = TRACK.left + (anchorPct / 100) * TRACK.width
+    const releasePct = anchorPct + 10.3
+    const releaseX = TRACK.left + (releasePct / 100) * TRACK.width
+    // Built here, not at load: loadLiteRenderers pins the time zone to UTC, and months are made in the zone in force.
+    const date = liteToIso(positionToDate(releasePct, generateMonths('01/2026', '12/2026'))) as string
+    firePointer(marker, 'pointerdown', { clientX: startX, clientY: 100 })
+    firePointer(document, 'pointermove', { clientX: releaseX, clientY: 100 })
+    firePointer(document, 'pointerup', { clientX: releaseX, clientY: 100 })
+
+    await waitFor(() => {
+      const posts = fetchMock.mock.calls.filter(([url, init]) => String(url).endsWith('/changesets') && init?.method === 'POST')
+      expect(posts).toHaveLength(1)
+      expect(JSON.parse(String(posts[0][1]?.body))).toEqual({
+        ops: [{ op: 'milestone.set', task: alpha.id, key: 'M1', date }],
+        expected: { [alpha.id]: alpha.version },
+      })
+    })
+    expect(await screen.findByText(/^Moved M1 for Task Alpha to /)).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Edit deliverable' })).toBeNull()
+    restore.mockRestore()
+  })
+
+  it('opens the panel on that milestone\'s date input, and sends nothing, for a press under 3px', async () => {
+    const restore = mockTrackRects()
+    const fetchMock = stubApi({ workspaces: ONE_WORKSPACE, projects: payload() })
+    const { container } = renderPage()
+    const marker = await alphaMarker(container)
+    const startX = TRACK.left + (parseFloat(marker.style.left) / 100) * TRACK.width
+    firePointer(marker, 'pointerdown', { clientX: startX, clientY: 100 })
+    firePointer(document, 'pointermove', { clientX: startX + 2, clientY: 100 })
+    firePointer(document, 'pointerup', { clientX: startX + 2, clientY: 100 })
+
+    expect(await screen.findByRole('heading', { name: 'Edit deliverable' })).toBeInTheDocument()
+    await waitFor(() => expect((document.activeElement as HTMLInputElement).type).toBe('date'))
+    expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith('/changesets') && init?.method === 'POST')).toBe(false)
+    restore.mockRestore()
+  })
+
+  it('does not save when a marker is dropped on the day it already has', async () => {
+    const restore = mockTrackRects()
+    const fetchMock = stubApi({ workspaces: ONE_WORKSPACE, projects: payload() })
+    const { container } = renderPage()
+    const marker = await alphaMarker(container)
+    const startX = TRACK.left + (parseFloat(marker.style.left) / 100) * TRACK.width
+    firePointer(marker, 'pointerdown', { clientX: startX, clientY: 100 })
+    firePointer(document, 'pointermove', { clientX: startX + 4, clientY: 100 })
+    firePointer(document, 'pointermove', { clientX: startX, clientY: 100 })
+    const before = marker.style.left
+    firePointer(document, 'pointerup', { clientX: startX, clientY: 100 })
+    expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith('/changesets') && init?.method === 'POST')).toBe(false)
+    expect(marker.style.left).toBe(before)
+    restore.mockRestore()
   })
 })

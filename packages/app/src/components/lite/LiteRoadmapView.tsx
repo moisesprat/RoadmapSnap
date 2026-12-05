@@ -12,6 +12,8 @@ import {
 } from '@roadmapsnap/core'
 import type { RoadmapConfig, ThemeName } from '@roadmapsnap/core'
 import { useLiteViewState } from '../../hooks/useLiteViewState'
+import { useMilestoneDrag } from '../../hooks/useMilestoneDrag'
+import type { MarkerTarget, MilestoneChange } from '../../hooks/useMilestoneDrag'
 import { LiteDashboard } from './LiteDashboard'
 import { LiteDependencyArrows } from './LiteDependencyArrows'
 import { LiteExportControls } from './LiteExportControls'
@@ -32,8 +34,16 @@ export interface LiteRoadmapViewProps {
    * Passed for editors only (D-01, D-04). It adds data-editable to .lite-area and click handlers to the row names and
    * bars; the rendered elements, classes and text stay Lite's. Viewers get no prop, so they get Lite's plain markup.
    */
-  editing?: { onEditDeliverable: (name: string) => void }
+  editing?: {
+    onEditDeliverable: (name: string) => void
+    /** D-06: a marker was dragged to a new day. Return false when nothing was saved; the marker then snaps back. */
+    onMoveMilestone?: (change: MilestoneChange) => boolean | void
+    /** A press on a marker that did not become a drag: open the panel on that milestone's date. */
+    onOpenAtMilestone?: (target: MarkerTarget) => void
+  }
 }
+
+const NOOP = () => {}
 
 function LiteRoadmapArea({ config, today, theme, onThemeChange, onExportError, editing }: LiteRoadmapViewProps) {
   const [state, actions] = useLiteViewState()
@@ -48,6 +58,12 @@ function LiteRoadmapArea({ config, today, theme, onThemeChange, onExportError, e
     () => JSON.stringify([state.zoom, state.sort, state.filter, state.groupCollapsed, state.showGantt]),
     [state.zoom, state.sort, state.filter, state.groupCollapsed, state.showGantt],
   )
+
+  const drag = useMilestoneDrag({
+    months: roadmap.timeline.months,
+    onCommit: editing?.onMoveMilestone ?? NOOP,
+    onClickOpen: editing?.onOpenAtMilestone ?? NOOP,
+  })
 
   return (
     <div className="lite-area" data-editable={editing ? 'true' : undefined}>
@@ -73,6 +89,7 @@ function LiteRoadmapArea({ config, today, theme, onThemeChange, onExportError, e
           onToggleGraph={(name) => actions.toggleGraph(name, groupNames)}
           editable={editing !== undefined}
           onEditRow={editing?.onEditDeliverable}
+          onMarkerPointerDown={editing?.onMoveMilestone ? drag.onPointerDown : undefined}
         />
       </div>
       <LiteDependencyArrows

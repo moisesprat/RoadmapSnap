@@ -2,7 +2,7 @@
 // (js/ui/timelineGrid.js), so the shared tokens CSS styles both the same way (D-01). Every tenant string is a JSX
 // text node or attribute (titles keep their newline characters); the only raw HTML is the core INFO_ICON_SVG and
 // RISK_ICON_SVG constants. The chevron and dependency icons are JSX svg elements, not strings.
-import type { KeyboardEvent, MouseEvent } from 'react'
+import type { KeyboardEvent, MouseEvent, PointerEvent } from 'react'
 import { INFO_ICON_SVG, RISK_ICON_SVG } from '@roadmapsnap/core'
 import type { TimelineModel, TimelineRow } from '@roadmapsnap/core'
 
@@ -15,6 +15,11 @@ export interface LiteTimelineGridProps {
   /** Editors only (D-01): the row name and the bars open the edit panel. Absent, the markup is exactly Lite's. */
   editable?: boolean
   onEditRow?: (deliverableName: string) => void
+  /**
+   * Editors only (D-06): a press on a milestone marker, with the deliverable's name and the marker's workflow key and
+   * short label. Absent, or with editable false, markers carry no handler.
+   */
+  onMarkerPointerDown?: (event: PointerEvent<HTMLElement>, target: { name: string; key: string; short: string }) => void
 }
 
 function classes(...names: (string | false | null | undefined)[]): string {
@@ -80,9 +85,11 @@ interface RowProps {
   onToggleGraph: (deliverableName: string) => void
   /** Set only for editors; it adds attributes and handlers to the name and the bars, never elements. */
   onEditRow?: (deliverableName: string) => void
+  /** Set only for editors; it adds a pointer handler to each marker, never elements. */
+  onMarkerPointerDown?: LiteTimelineGridProps['onMarkerPointerDown']
 }
 
-function SourceRow({ row, model, onToggleGraph, onEditRow }: RowProps) {
+function SourceRow({ row, model, onToggleGraph, onEditRow, onMarkerPointerDown }: RowProps) {
   const todayStyle = { left: `${model.todayPosition}%` }
   const dependency = row.dependency
   // The name is keyboard reachable; the bar is a mouse-only convenience (no extra tab stop, UI-SPEC D-01).
@@ -156,6 +163,11 @@ function SourceRow({ row, model, onToggleGraph, onEditRow }: RowProps) {
           <div
             key={index}
             className={classes('milestone-marker', marker.slotClass)}
+            onPointerDown={
+              onMarkerPointerDown
+                ? (event) => onMarkerPointerDown(event, { name: row.name, key: marker.key, short: marker.short })
+                : undefined
+            }
             style={
               marker.hideLabel
                 ? {
@@ -181,8 +193,16 @@ function SourceRow({ row, model, onToggleGraph, onEditRow }: RowProps) {
   )
 }
 
-export function LiteTimelineGrid({ model, onToggleGroup, onToggleGraph, editable, onEditRow }: LiteTimelineGridProps) {
+export function LiteTimelineGrid({
+  model,
+  onToggleGroup,
+  onToggleGraph,
+  editable,
+  onEditRow,
+  onMarkerPointerDown,
+}: LiteTimelineGridProps) {
   const editRow = editable ? onEditRow : undefined
+  const markerPointerDown = editable ? onMarkerPointerDown : undefined
   const todayStyle = { left: `${model.todayPosition}%` }
   return (
     <div id="timeline-section">
@@ -228,6 +248,7 @@ export function LiteTimelineGrid({ model, onToggleGroup, onToggleGraph, editable
                   model={model}
                   onToggleGraph={onToggleGraph}
                   onEditRow={editRow}
+                  onMarkerPointerDown={markerPointerDown}
                 />
               ))
             }
@@ -261,6 +282,7 @@ export function LiteTimelineGrid({ model, onToggleGroup, onToggleGraph, editable
                       model={model}
                       onToggleGraph={onToggleGraph}
                       onEditRow={editRow}
+                      onMarkerPointerDown={markerPointerDown}
                     />
                   ))),
             ]

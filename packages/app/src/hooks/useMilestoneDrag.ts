@@ -1,0 +1,169 @@
+// Milestone drag (D-06): an editor presses a .milestone-marker and moves it along its row's .timeline-track. The date
+// is the one the timeline draws at the pointer (core positionToDate, snapped to whole days and clamped to the visible
+// range), and release hands exactly one { name, key, date } to the caller, who sends one milestone.set change set.
+// A press that moves less than DRAG_THRESHOLD_PX is a click instead and asks the caller to open the panel on that
+// milestone.
+//
+// The gesture is a state machine on document listeners and the marker element itself: the marker is moved by setting
+// its style.left, so a pointer move never re-renders the Lite area (T-03-29). React sees one change, on release.
+import { useCallback, useEffect, useRef } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
+import { calculatePosition, liteToIso, positionToDate } from '@roadmapsnap/core'
+import type { Month } from '@roadmapsnap/core'
+
+/** Movement under this many pixels is a click, not a drag. */
+export const DRAG_THRESHOLD_PX = 3
+
+export interface MarkerTarget {
+  /** The deliverable's name (unique within a workspace, D-16). */
+  name: string
+  /** The workflow milestone key the marker stands for. */
+  key: string
+  /** The marker's short label, for the drag tooltip. */
+  short?: string
+}
+
+export interface MilestoneChange {
+  name: string
+  key: string
+  /** ISO YYYY-MM-DD. */
+  date: string
+}
+
+export interface MilestoneDragOptions {
+  /** The visible timeline months (the model's), which define what a horizontal position means. */
+  months: Month[]
+  /**
+   * Called once on release after a drag. Return false when nothing was started (no change, a save already running):
+   * the marker then returns to where it was.
+   */
+  onCommit: (change: MilestoneChange) => boolean | void
+  /** Called on a press that did not become a drag. */
+  onClickOpen: (target: MarkerTarget) => void
+}
+
+interface TrackRect {
+  left: number
+  width: number
+}
+
+/** The DD/MM/YYYY day the timeline draws at a horizontal pointer position over the track, or null without a track. */
+function liteAtPointer(clientX: number, trackRect: TrackRect, months: Month[]): string | null {
+  if (!(trackRect.width > 0)) return null
+  const pct = ((clientX - trackRect.left) / trackRect.width) * 100
+  return positionToDate(pct, months)
+}
+
+/**
+ * The ISO date at a pointer position: the position as a percent of the track's rectangle, through core positionToDate
+ * (whole days, clamped to the visible range), as ISO. Null for a zero-width track or an empty timeline.
+ */
+export function dateAtPointer({
+  clientX,
+  trackRect,
+  months,
+}: {
+  clientX: number
+  trackRect: TrackRect
+  months: Month[]
+}): string | null {
+  return liteToIso(liteAtPointer(clientX, trackRect, months))
+}
+
+/** Returns onPointerDown for a marker: `onPointerDown(event, { name, key })`. */
+export function useMilestoneDrag(options: MilestoneDragOptions) {
+  const latest = useRef(options)
+  latest.current = options
+  // Tears down the gesture in progress, if any (listeners, pointer capture). Also run on unmount.
+  const abortRef = useRef<(() => void) | null>(null)
+  useEffect(() => () => abortRef.current?.(), [])
+
+  const onPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>, target: MarkerTarget) => {
+    if (event.button !== 0) return
+    const marker = event.currentTarget
+    const track = marker.closest('.timeline-track')
+    if (!track) return
+    abortRef.current?.()
+
+    const startX = event.clientX
+    const startY = event.clientY
+    const originalLeft = marker.style.left
+    // Where the marker was grabbed: the date follows the marker's anchor, not the raw pointer, so pressing a marker off
+    // its center does not make it jump.
+    const startRect = track.getBoundingClientRect()
+    const anchorX = startRect.left + (parseFloat(originalLeft) / 100) * startRect.width
+    const grabOffset = Number.isFinite(anchorX) ? startX - anchorX : 0
+    const pointerId = typeof event.pointerId === 'number' ? event.pointerId : null
+    if (pointerId !== null && typeof marker.setPointerCapture === 'function') {
+      try {
+        marker.setPointerCapture(pointerId)
+      } catch {
+        // The pointer is already gone; the document listeners still end the gesture.
+      }
+    }
+
+    let dragging = false
+    let current: { lite: string; iso: string } | null = null
+
+    function place(lite: string) {
+      const position = calculatePosition(lite, latest.current.months)
+      if (position !== null) marker.style.left = `${position}%`
+    }
+
+    function onMove(move: MouseEvent) {
+      if (!dragging) {
+        if (Math.hypot(move.clientX - startX, move.clientY - startY) < DRAG_THRESHOLD_PX) return
+        dragging = true
+      }
+      const lite = liteAtPointer(move.clientX - grabOffset, track!.getBoundingClientRect(), latest.current.months)
+      const iso = liteToIso(lite)
+      if (lite === null || iso === null) return
+      current = { lite, iso }
+      place(lite)
+    }
+
+    function end() {
+      document.removeEventListener('pointermove', onMove)
+      document.removeEventListener('pointerup', onUp)
+      document.removeEventListener('pointercancel', onCancel)
+      if (pointerId !== null && typeof marker.releasePointerCapture === 'function') {
+        try {
+          marker.releasePointerCapture(pointerId)
+        } catch {
+          // Capture was already released with the pointer.
+        }
+      }
+      abortRef.current = null
+    }
+
+    function onUp() {
+      end()
+      if (!dragging) {
+        latest.current.onClickOpen(target)
+        return
+      }
+      if (!current) {
+        marker.style.left = originalLeft
+        return
+      }
+      place(current.lite)
+      const accepted = latest.current.onCommit({ name: target.name, key: target.key, date: current.iso })
+      if (accepted === false) marker.style.left = originalLeft
+    }
+
+    function onCancel() {
+      end()
+      marker.style.left = originalLeft
+    }
+
+    document.addEventListener('pointermove', onMove)
+    document.addEventListener('pointerup', onUp)
+    document.addEventListener('pointercancel', onCancel)
+    abortRef.current = () => {
+      end()
+      marker.style.left = originalLeft
+    }
+  }, [])
+
+  return { onPointerDown }
+}
