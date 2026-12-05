@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import SaasHeader from './SaasHeader'
 import { Auth0TestProvider } from '../../test/auth0Stub'
-import { primaryButton } from './chromeClasses'
+import { primaryButton, secondaryButton } from './chromeClasses'
 
 const WORKSPACE_ID = '00000000-0000-4000-8000-000000000001'
 
@@ -54,6 +54,7 @@ function renderHeader(props: Partial<React.ComponentProps<typeof SaasHeader>> = 
           onWorkspaceChange={() => {}}
           onAddDeliverable={() => {}}
           onAddGroup={() => {}}
+          onShowAll={() => {}}
           {...props}
         />
       </QueryClientProvider>
@@ -104,6 +105,40 @@ describe('SaasHeader', () => {
     expect(container.textContent).not.toMatch(/project/i)
   })
 
+  it('orders the editor header buttons All deliverables, Add group, Add deliverable and reports each click', async () => {
+    stubMe('editor')
+    const onShowAll = vi.fn()
+    const onAddGroup = vi.fn()
+    const onAddDeliverable = vi.fn()
+    const { container } = renderHeader({ onShowAll, onAddGroup, onAddDeliverable })
+    await screen.findByRole('button', { name: 'Add deliverable' })
+    const header = container.querySelector('header') as HTMLElement
+    expect(
+      within(header)
+        .getAllByRole('button')
+        .map((b) => b.getAttribute('aria-label') ?? b.textContent),
+    ).toEqual(['All deliverables', 'Add group', 'Add deliverable', 'Account menu'])
+    fireEvent.click(screen.getByRole('button', { name: 'All deliverables' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add group' }))
+    expect(onShowAll).toHaveBeenCalledTimes(1)
+    expect(onAddGroup).toHaveBeenCalledTimes(1)
+    expect(onAddDeliverable).not.toHaveBeenCalled()
+  })
+
+  it('draws All deliverables and Add group as secondary buttons from chromeClasses', async () => {
+    stubMe('editor')
+    renderHeader()
+    expect((await screen.findByRole('button', { name: 'All deliverables' })).className).toBe(secondaryButton)
+    expect(screen.getByRole('button', { name: 'Add group' }).className).toBe(secondaryButton)
+  })
+
+  it('disables All deliverables and Add group until a workspace is selected', async () => {
+    stubMe('editor')
+    renderHeader({ workspaces: [], workspaceId: null })
+    expect(await screen.findByRole('button', { name: 'All deliverables' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Add group' })).toBeDisabled()
+  })
+
   it('shows an admin the same action as an editor', async () => {
     stubMe('admin')
     renderHeader()
@@ -124,6 +159,8 @@ describe('SaasHeader', () => {
     expect(badge.closest('button')).toBeNull()
     expect(badge.tagName).not.toBe('BUTTON')
     expect(screen.queryByRole('button', { name: 'Add deliverable' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Add group' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'All deliverables' })).toBeNull()
     // The only button a viewer has in the header is the account menu.
     expect(within(container.querySelector('header') as HTMLElement).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
       'Account menu',
