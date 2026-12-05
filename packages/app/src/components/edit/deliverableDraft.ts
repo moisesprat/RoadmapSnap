@@ -11,6 +11,15 @@ export interface Snapshot {
   payload: ApiWorkspaceWithProjects | undefined
 }
 
+/** One blocker row: the blocker's id and the milestone keys it connects at (null is Lite's default endpoint, D-08). */
+export interface DraftDependency {
+  dependsOn: string
+  /** The blocker's milestone the edge leaves from; null is its last milestone. */
+  fromMilestone: string | null
+  /** This deliverable's milestone the edge enters; null is its first milestone. */
+  toMilestone: string | null
+}
+
 /** The editable values, all as the form holds them: text for inputs, '' for an empty date. */
 export interface Draft {
   name: string
@@ -24,6 +33,8 @@ export interface Draft {
   showInTimeline: boolean
   /** Milestone key to ISO date, '' when no date is planned. */
   dates: Record<string, string>
+  /** The blockers, in the order added. */
+  dependencies: DraftDependency[]
 }
 
 export type Op = Record<string, unknown>
@@ -31,6 +42,8 @@ export type Op = Record<string, unknown>
 export interface BuiltChangeSet {
   ops: Op[]
   expected: Record<string, number>
+  /** Op index of each dependency.add to the index of the draft row that produced it, so an error finds its row. */
+  dependencyRows: Record<number, number>
 }
 
 export interface DryRunError {
@@ -47,6 +60,8 @@ export interface FieldErrors {
   link?: DryRunError
   /** Milestone key to its INVALID_DATE error. */
   dates: Record<string, DryRunError>
+  /** Draft dependency row index to the error its dependency.add produced (a loop, a duplicate). */
+  dependencies: Record<number, DryRunError>
   other: DryRunError[]
 }
 
@@ -67,6 +82,13 @@ export function effectivePayload(snapshot: Snapshot): Partial<EditPayload> {
   }
 }
 
+/** The loaded deliverable's blockers (its inbound edges), in the API's order. Edges without a blocker id are skipped. */
+export function loadDependencies(project: ApiProject | undefined): DraftDependency[] {
+  return (project?.dependencies ?? []).flatMap((dep) =>
+    dep.task_id ? [{ dependsOn: dep.task_id, fromMilestone: dep.from ?? null, toMilestone: dep.to ?? null }] : [],
+  )
+}
+
 export function loadDraft(snapshot: Snapshot): Draft {
   const model = payloadToModel(effectivePayload(snapshot))
   const keys = getMilestones(model.workspace.workflow).map((m) => m.key)
@@ -80,6 +102,7 @@ export function loadDraft(snapshot: Snapshot): Draft {
     descoped: project?.descoped ?? false,
     showInTimeline: project?.show_in_timeline ?? true,
     dates: Object.fromEntries(keys.map((key) => [key, project?.milestones[key] ?? ''])),
+    dependencies: loadDependencies(project),
   }
 }
 
@@ -93,6 +116,51 @@ export function parseTags(text: string): string[] {
     .split(',')
     .map((tag) => tag.trim())
     .filter((tag) => tag !== '')
+}
+
+const sameDependency = (a: DraftDependency, b: DraftDependency) =>
+  a.dependsOn === b.dependsOn && a.fromMilestone === b.fromMilestone && a.toMilestone === b.toMilestone
+
+/**
+ * The dependency ops of one Save, appended after the deliverable's own ops: the loaded edges the draft no longer holds
+ * become dependency.remove (with their exact keys), the draft rows that are not loaded edges become dependency.add.
+ * Rows are matched one to one, so a row repeated in the draft sends its second copy as an add, which core refuses as a
+ * duplicate. Removes come first so changing a row's milestones never collides with its own old edge.
+ */
+function dependencyOps(
+  task: string,
+  loaded: DraftDependency[],
+  rows: DraftDependency[],
+  ops: Op[],
+  dependencyRows: Record<number, number>,
+) {
+  const unmatched = [...loaded]
+  const added: number[] = []
+  rows.forEach((row, index) => {
+    const at = unmatched.findIndex((edge) => sameDependency(edge, row))
+    if (at >= 0) unmatched.splice(at, 1)
+    else added.push(index)
+  })
+  for (const edge of unmatched) {
+    ops.push({
+      op: 'dependency.remove',
+      task,
+      dependsOn: edge.dependsOn,
+      fromMilestone: edge.fromMilestone,
+      toMilestone: edge.toMilestone,
+    })
+  }
+  for (const index of added) {
+    const row = rows[index]
+    dependencyRows[ops.length] = index
+    ops.push({
+      op: 'dependency.add',
+      task,
+      dependsOn: row.dependsOn,
+      fromMilestone: row.fromMilestone,
+      toMilestone: row.toMilestone,
+    })
+  }
 }
 
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((value, index) => value === b[index])
@@ -119,7 +187,10 @@ export function buildChangeSet(mode: 'edit' | 'add', draft: Draft, snapshot: Sna
     if (link !== null) op.link = link
     const milestones = Object.fromEntries(dates.filter(([, date]) => date !== ''))
     if (Object.keys(milestones).length > 0) op.milestones = milestones
-    return { ops: [op], expected: {} }
+    const ops: Op[] = [op]
+    const dependencyRows: Record<number, number> = {}
+    dependencyOps('new', [], draft.dependencies, ops, dependencyRows)
+    return { ops, expected: {}, dependencyRows }
   }
   const patch: Record<string, unknown> = {}
   if (name !== project.name) patch.name = name
@@ -135,7 +206,9 @@ export function buildChangeSet(mode: 'edit' | 'add', draft: Draft, snapshot: Sna
     const before = project.milestones[key] ?? ''
     if (date !== before) ops.push({ op: 'milestone.set', task: project.id, key, date: date === '' ? null : date })
   }
-  return { ops, expected: ops.length > 0 ? { [project.id]: project.version } : {} }
+  const dependencyRows: Record<number, number> = {}
+  dependencyOps(project.id, loadDependencies(project), draft.dependencies, ops, dependencyRows)
+  return { ops, expected: ops.length > 0 ? { [project.id]: project.version } : {}, dependencyRows }
 }
 
 /** A UUID-shaped id source for the dry run's created entities (ops require ids in the real form). */
@@ -151,10 +224,12 @@ export function dryRun(snapshot: Snapshot, built: BuiltChangeSet): DryRunError[]
   return applyOps(model, built.ops, { newId: tmpIdSource(), expected: built.expected }).errors as DryRunError[]
 }
 
-export function groupErrors(errors: DryRunError[]): FieldErrors {
-  const out: FieldErrors = { dates: {}, other: [] }
+export function groupErrors(errors: DryRunError[], built?: BuiltChangeSet): FieldErrors {
+  const out: FieldErrors = { dates: {}, dependencies: {}, other: [] }
   for (const error of errors) {
-    if (NAME_CODES.has(error.code)) out.name ??= error
+    const row = error.opIndex === null ? undefined : built?.dependencyRows[error.opIndex]
+    if (row !== undefined) out.dependencies[row] ??= error
+    else if (NAME_CODES.has(error.code)) out.name ??= error
     else if (error.code === 'INVALID_TAG') out.tags ??= error
     else if (error.code === 'INVALID_LINK') out.link ??= error
     else if (error.code === 'INVALID_DATE' && typeof error.key === 'string') out.dates[error.key] ??= error

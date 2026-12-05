@@ -26,6 +26,7 @@ import {
   textDangerButton,
 } from '../layout/chromeClasses'
 import ConfirmDialog from './ConfirmDialog'
+import DependencyPicker from './DependencyPicker'
 import {
   buildChangeSet,
   dryRun,
@@ -184,6 +185,14 @@ function PanelForm({
   const [draft, setDraft] = useState<Draft>(() => loadDraft(snapshot))
   const nouns = entityNouns(snapshot.payload?.workspace)
   const groups = useMemo(() => [...model.groups.values()].sort((a, b) => a.position - b.position), [model])
+  // The deliverables a blocker can be chosen from: every other one of the workspace as it was loaded.
+  const candidates = useMemo(
+    () =>
+      (snapshot.payload?.projects ?? [])
+        .filter((p) => p.id !== snapshot.project?.id)
+        .map((p) => ({ id: p.id, name: p.name })),
+    [snapshot],
+  )
   // The name's message waits for the first blur or a submit (D-16); every other message shows as soon as it exists.
   const [nameTouched, setNameTouched] = useState(false)
   const [submitted, setSubmitted] = useState(false)
@@ -191,7 +200,7 @@ function PanelForm({
 
   const built = useMemo(() => buildChangeSet(mode, draft, snapshot), [mode, draft, snapshot])
   const errors = useMemo(() => dryRun(snapshot, built), [snapshot, built])
-  const fieldErrors = useMemo(() => groupErrors(errors), [errors])
+  const fieldErrors = useMemo(() => groupErrors(errors, built), [errors, built])
   const warnings = useMemo(() => orderWarnings(snapshot, draft), [snapshot, draft])
   const hasErrors = errors.length > 0
   const dirty = isDirty(draft, snapshot)
@@ -644,6 +653,11 @@ function PanelForm({
             )
           })}
         </section>
+        <DependencyPicker
+          draftDependencies={draft.dependencies}
+          onChange={(next) => set('dependencies', next)}
+          candidates={candidates}
+        />
       </div>
       {confirmingClose ? (
         <div className="flex items-center justify-between gap-4 border-t border-border px-6 py-4">
