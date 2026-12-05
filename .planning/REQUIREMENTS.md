@@ -33,11 +33,11 @@
 
 - [ ] **EDIT-01**: An editor can create, edit and delete deliverables/tasks in a side panel
 - [x] **EDIT-02**: An editor can create, rename, reorder and delete groups (groups are a first-class table)
-- [ ] **EDIT-03**: An editor can set and change milestone dates per workflow step
+- [x] **EDIT-03**: An editor can set and change milestone dates per workflow step
 - [x] **EDIT-04**: An editor can add and remove dependencies with a picker; cycles are rejected at milestone granularity with a clear message
 - [ ] **EDIT-05**: An editor can drag milestone dates on the timeline
-- [ ] **EDIT-06**: An editor can undo a delete or edit from a toast
-- [ ] **EDIT-07**: A concurrent edit conflict is detected and the user is told to refresh, with no silent overwrite
+- [x] **EDIT-06**: An editor can undo a delete or edit from a toast
+- [x] **EDIT-07**: A concurrent edit conflict is detected and the user is told to refresh, with no silent overwrite
 - [ ] **EDIT-08**: Viewers see a read-only UI, and the API rejects their writes
 
 ### Import
@@ -146,11 +146,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | VIEW-06 | Phase 2 | Complete |
 | EDIT-01 | Phase 3 | Pending |
 | EDIT-02 | Phase 3 | Complete |
-| EDIT-03 | Phase 3 | Pending |
+| EDIT-03 | Phase 3 | Complete |
 | EDIT-04 | Phase 3 | Complete |
 | EDIT-05 | Phase 3 | Pending |
-| EDIT-06 | Phase 3 | Pending |
-| EDIT-07 | Phase 3 | Pending |
+| EDIT-06 | Phase 3 | Complete |
+| EDIT-07 | Phase 3 | Complete |
 | EDIT-08 | Phase 3 | Pending |
 | IMP-01 | Phase 3 | Pending |
 | IMP-02 | Phase 3 | Pending |

@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 03
 current_phase_name: Change Engine, Manual Editing & Lite Import
 status: executing
-stopped_at: Completed 03-16-PLAN.md
-last_updated: "2026-12-05T06:30:33.433Z"
+stopped_at: Completed 03-17-PLAN.md
+last_updated: "2026-12-05T06:43:59.083Z"
 last_activity: 2026-11-29
 last_activity_desc: Phase 03 execution started
-state_head: e1dfd50447bd7b7f74f2aa66d2c97fb7a291667f
+state_head: 92a953133fb12be6bf3e85aa2e946ad67954b3b8
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 47
-  completed_plans: 44
+  completed_plans: 45
   percent: 29
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 03 (Change Engine, Manual Editing & Lite Import) — EXECUTING
-Plan: 17 of 19
+Plan: 18 of 19
 Status: Ready to execute
 Last activity: 2026-11-29 — Phase 03 execution started
 
@@ -101,6 +101,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 03 P13 | 25 min | 3 tasks | 9 files |
 | Phase 03 P15 | 8 min | 3 tasks | 5 files |
 | Phase 03 P16 | 8 min | 3 tasks | 8 files |
+| Phase 03 P17 | 10 min | 3 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -204,6 +205,9 @@ Recent decisions affecting current work:
 - [Phase 03]: 03-15: Dependency ops send explicit null From/To for Lite's default endpoints; removes precede adds in one change set
 - [Phase 03]: 03-16: group dialogs refuse to close while a change is saving, since the undo toast is raised from the form's mutation callbacks
 - [Phase 03]: 03-16: renaming a group to its own current name posts nothing; case-only changes are allowed (self excluded from the duplicate check)
+- [Phase 03]: 03-17: marker drag date follows the marker anchor (grab offset), not the raw pointer, so an off-center press does not jump
+- [Phase 03]: 03-17: onCommit may return false and receives {revert}; a drop on the same day or while a move is saving sends nothing, and a failed save reverts marker and cache
+- [Phase 03]: 03-17: useOptimisticChangeSet invalidates only on success and restores the onMutate snapshot on error; only the marker drag is optimistic
 
 ### Pending Todos
 
@@ -239,6 +243,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-05T06:30:33.345Z
-Stopped at: Completed 03-16-PLAN.md
+Last session: 2026-12-05T06:43:58.991Z
+Stopped at: Completed 03-17-PLAN.md
 Resume file: None
