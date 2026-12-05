@@ -8,7 +8,13 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent, MouseEvent, MutableRefObject } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { entityNouns, getMilestones, payloadToModel } from '@roadmapsnap/core'
+import {
+  entityNouns,
+  getFirstMilestoneKey,
+  getLastMilestoneKey,
+  getMilestones,
+  payloadToModel,
+} from '@roadmapsnap/core'
 import { ApiError } from '../../api/client'
 import type { ApiProject, ApiWorkspaceWithProjects } from '../../api/client'
 import { useApi } from '../../hooks/useApi'
@@ -184,6 +190,22 @@ function PanelForm({
   const milestones = useMemo(() => getMilestones(model.workspace.workflow), [model])
   const [draft, setDraft] = useState<Draft>(() => loadDraft(snapshot))
   const nouns = entityNouns(snapshot.payload?.workspace)
+  // The deliverables that depend on this one (read only): each edge's blocker end is this deliverable's milestone, its
+  // blocked end the other deliverable's. Core names the default ends, so the keys shown are the ones the arrows use.
+  const blocks = useMemo(() => {
+    const self = snapshot.project?.id
+    if (!self) return []
+    const first = getFirstMilestoneKey(model.workspace.workflow)
+    const last = getLastMilestoneKey(model.workspace.workflow)
+    return model.dependencies
+      .filter((edge) => edge.dependsOnId === self && model.projects.has(edge.taskId))
+      .map((edge) => ({
+        key: `${edge.taskId}:${edge.fromMilestone ?? ''}:${edge.toMilestone ?? ''}`,
+        from: edge.fromMilestone ?? last,
+        to: edge.toMilestone ?? first,
+        name: model.projects.get(edge.taskId)?.name ?? '',
+      }))
+  }, [model, snapshot.project?.id])
   const groups = useMemo(() => [...model.groups.values()].sort((a, b) => a.position - b.position), [model])
   // The deliverables a blocker can be chosen from: every other one of the workspace as it was loaded.
   const candidates = useMemo(
@@ -691,6 +713,32 @@ function PanelForm({
           sectionErrorId={dependencySectionErrorId}
           thisName={draft.name.trim()}
         />
+        {isEdit && (
+          <section aria-labelledby={`${ids}-blocks`} className="flex flex-col gap-4">
+            <h3 id={`${ids}-blocks`} className={fieldLabel}>
+              Blocks
+            </h3>
+            {blocks.length === 0 ? (
+              <p className="text-14 font-400 text-text-light">Nothing depends on this deliverable.</p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {blocks.map((block) => {
+                  const summary = `${snapshot.project?.name} (${block.from}) → ${block.name} (${block.to})`
+                  return (
+                    <li key={block.key} className="rounded-sm border border-border p-2">
+                      <p className="truncate text-14 font-400 text-text-dark" title={summary}>
+                        {summary}
+                      </p>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+            <p className="text-12 font-400 text-text-light">
+              To change these, edit the deliverable that depends on this one.
+            </p>
+          </section>
+        )}
       </div>
       {confirmingClose ? (
         <div className="flex items-center justify-between gap-4 border-t border-border px-6 py-4">

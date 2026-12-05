@@ -442,7 +442,7 @@ describe('DependencyPicker combobox', () => {
     expect(comboboxEl()).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('listbox')).toBeNull()
     expect(fireEvent.keyDown(comboboxEl(), { key: 'Escape' })).toBe(false)
-    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Search deliverables' })).toBeNull()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add dependency' }))
   })
 
@@ -462,7 +462,7 @@ describe('DependencyPicker combobox', () => {
     renderPanel('edit', thisProject, [thisProject, lake])
     openCombobox()
     fireEvent.blur(comboboxEl())
-    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Search deliverables' })).toBeNull()
   })
 })
 
