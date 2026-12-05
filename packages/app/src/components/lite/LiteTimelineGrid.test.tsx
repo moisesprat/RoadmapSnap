@@ -6,6 +6,8 @@ import { LiteTimelineGrid } from './LiteTimelineGrid'
 import { normalizeHtmlString, normalizeMarkup } from '../../test/goldenMarkup'
 import { liteModelFor } from '../../test/liteRenderer'
 import { firePointer } from '../../test/pointer'
+// The stylesheet as text, for the interaction-CSS checks below (Vite's ?raw import; the app has no node types).
+import componentsCss from '../../../../tokens/components.css?raw'
 // @ts-ignore Lite fixtures are plain JavaScript without declarations
 import { minimalConfig } from '../../../../../tests/fixtures/config.minimal.js'
 // @ts-ignore
@@ -282,5 +284,61 @@ describe('LiteTimelineGrid marker press (D-06)', () => {
     )
     firePointer(container.querySelector('.milestone-marker') as Element, 'pointerdown', { clientX: 10, clientY: 10 })
     expect(onMarkerPointerDown).not.toHaveBeenCalled()
+  })
+})
+
+describe('LiteTimelineGrid marker accessibility and interaction CSS (D-06)', () => {
+  it('names each marker for editors, without a tab stop; with editable false markers have no name and no handler', async () => {
+    const { roadmapModel } = await liteModelFor(fixtures.complex)
+    const editable = render(
+      <LiteTimelineGrid
+        model={roadmapModel.timeline}
+        onToggleGroup={noop}
+        onToggleGraph={noop}
+        editable
+        onMarkerPointerDown={noop}
+      />,
+    )
+    const rows = roadmapModel.timeline.sections.flatMap((s: any) => s.rows).filter((r: any) => r.markers.length > 0)
+    const row = rows[0]
+    const rowEl = Array.from(editable.container.querySelectorAll('.data-source-row')).find(
+      (el) => (el.querySelector('.source-name-text')!.textContent ?? '').trim() === row.name,
+    ) as Element
+    const markers = Array.from(rowEl.querySelectorAll('.milestone-marker'))
+    expect(markers).toHaveLength(row.markers.length)
+    markers.forEach((el, i) => {
+      const m = row.markers[i]
+      expect(el.getAttribute('aria-label')).toBe(
+        `${row.name}, ${m.title}, ${m.dateText}. Drag to move, or open the deliverable to edit.`,
+      )
+      expect(el.hasAttribute('tabindex')).toBe(false)
+    })
+    editable.unmount()
+
+    const plain = render(
+      <LiteTimelineGrid model={roadmapModel.timeline} onToggleGroup={noop} onToggleGraph={noop} editable={false} onMarkerPointerDown={noop} />,
+    )
+    for (const el of Array.from(plain.container.querySelectorAll('.milestone-marker'))) {
+      expect(el.hasAttribute('aria-label')).toBe(false)
+      expect(el.hasAttribute('role')).toBe(false)
+      expect(el.hasAttribute('tabindex')).toBe(false)
+    }
+  })
+
+  const rulesOf = (css: string) =>
+    Array.from(css.matchAll(/([^{}]+)\{([^{}]*)\}/g)).map((m) => ({ selector: m[1].trim(), body: m[2] }))
+
+  it('gives markers grab, grabbing, touch-action none and a 2px accent outline only under data-editable and while dragging', () => {
+    const rules = rulesOf(componentsCss.replace(/\/\*[\s\S]*?\*\//g, ''))
+    const grab = rules.find((r) => r.selector === '.lite-area[data-editable="true"] .milestone-marker')
+    expect(grab?.body).toMatch(/cursor:\s*grab\b/)
+    expect(grab?.body).toMatch(/touch-action:\s*none/)
+    const dragging = rules.find((r) => r.selector === '.lite-area[data-editable="true"] .milestone-marker.is-dragging')
+    expect(dragging?.body).toMatch(/cursor:\s*grabbing/)
+    expect(dragging?.body).toMatch(/outline:\s*2px solid var\(--color-accent\)/)
+    expect(dragging?.body).toMatch(/z-index:/)
+    // Nothing that styles .is-dragging or the marker's interaction is reachable outside the editable scope.
+    const loose = rules.filter((r) => /is-dragging|\.drag-tooltip/.test(r.selector) && !r.selector.startsWith('.lite-area[data-editable="true"]'))
+    expect(loose.filter((r) => /is-dragging/.test(r.selector))).toEqual([])
   })
 })
