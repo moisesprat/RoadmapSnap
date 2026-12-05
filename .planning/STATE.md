@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 03
 current_phase_name: Change Engine, Manual Editing & Lite Import
 status: executing
-stopped_at: Completed 03-13-PLAN.md
-last_updated: "2026-12-05T06:11:23.618Z"
+stopped_at: Completed 03-15-PLAN.md
+last_updated: "2026-12-05T06:20:05.445Z"
 last_activity: 2026-11-29
 last_activity_desc: Phase 03 execution started
-state_head: 3b91f7bed302b91338c80aabffce41a312f1ff6d
+state_head: 7458a6231f8aac7f9e82f6c820ba18f1acf6704f
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 47
-  completed_plans: 42
+  completed_plans: 43
   percent: 29
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 03 (Change Engine, Manual Editing & Lite Import) — EXECUTING
-Plan: 15 of 19
+Plan: 16 of 19
 Status: Ready to execute
 Last activity: 2026-11-29 — Phase 03 execution started
 
@@ -99,6 +99,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 03 P12 | 7 min | 3 tasks | 7 files |
 | Phase 03 P14 | 8 min | 3 tasks | 13 files |
 | Phase 03 P13 | 25 min | 3 tasks | 9 files |
+| Phase 03 P15 | 8 min | 3 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -198,6 +199,8 @@ Recent decisions affecting current work:
 - [Phase 03]: 03-14: ConfirmDialog stops cancel and close propagation, because React bubbles them from the nested dialog into the side panel
 - [Phase 03]: 03-13: the 500-op cap stays in v1; a Lite import over it is refused with a blocking TOO_LARGE report error and the confirm response message is that text (no raising, no splitting)
 - [Phase 03]: 03-13: the 512 KiB upload limit is a handler byte check so it answers 413 (a schema maxLength would answer 400)
+- [Phase 03]: 03-15: Loops in the dependency picker come from the core applyOps dry run and its formatCycleMessage text; a server 422 CYCLE shows on the same row and keeps Save disabled until a row changes
+- [Phase 03]: 03-15: Dependency ops send explicit null From/To for Lite's default endpoints; removes precede adds in one change set
 
 ### Pending Todos
 
@@ -233,6 +236,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-05T06:11:23.517Z
-Stopped at: Completed 03-13-PLAN.md
+Last session: 2026-12-05T06:20:05.356Z
+Stopped at: Completed 03-15-PLAN.md
 Resume file: None
