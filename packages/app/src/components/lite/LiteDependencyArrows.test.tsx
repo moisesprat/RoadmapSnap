@@ -1,6 +1,7 @@
 // The React arrow overlay must draw what Lite's drawDependencyArrows draws for the same rectangles (VIEW-03).
 // jsdom has no layout, so getBoundingClientRect is the deterministic mock shared with the Lite characterization.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { useState } from 'react'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import type { RoadmapModel } from '@roadmapsnap/core'
 import { LiteDependencyArrows } from './LiteDependencyArrows'
@@ -287,5 +288,58 @@ describe('LiteDependencyArrows document clicks', () => {
     rerender(<View model={roadmapModel} arrows={{ ...props, onCloseGraph: latest }} />)
     fireEvent.click(container.querySelector('.state-legend') as Element)
     expect(latest).toHaveBeenCalledTimes(1)
+  })
+})
+
+// A second .lite-area in a dialog (the import preview) sits later in the document than the page's. Given its area, an
+// overlay measures and draws in that area, and a click inside a dialog that does not hold the area is not its click.
+function Scoped({ model, arrows, id }: { model: RoadmapModel; arrows: LiteDependencyArrowsProps; id: string }) {
+  const [area, setArea] = useState<HTMLElement | null>(null)
+  return (
+    <div id={id} ref={setArea}>
+      <LiteTimelineGrid model={model.timeline} onToggleGroup={noop} onToggleGraph={noop} />
+      <LiteDependencyArrows {...arrows} area={area} />
+    </div>
+  )
+}
+
+describe('LiteDependencyArrows area scoping', () => {
+  it('draws into its own area, not into the first .roadmap-content of the document', async () => {
+    const { roadmapModel } = await liteModelFor(complex, { activeDependencyGraph: 'Event Bus' })
+    const idle = { ...arrowProps(roadmapModel), graphName: null, riskOnly: false }
+    const { container } = render(
+      <>
+        <Scoped id="page" model={roadmapModel} arrows={idle} />
+        <dialog open>
+          <Scoped id="preview" model={roadmapModel} arrows={arrowProps(roadmapModel)} />
+        </dialog>
+      </>,
+    )
+    const inPreview = container.querySelector('#preview .roadmap-content') as HTMLElement
+    const inPage = container.querySelector('#page .roadmap-content') as HTMLElement
+    expect(inPreview.querySelector('#dependency-arrows-svg')).not.toBeNull()
+    expect(inPage.querySelector('#dependency-arrows-svg')).toBeNull()
+    expect(inPage.style.position).toBe('')
+  })
+
+  it('ignores a click inside a dialog that holds another area, and still handles its own', async () => {
+    const { roadmapModel } = await liteModelFor(complex, { activeDependencyGraph: 'Event Bus' })
+    const pageClear = vi.fn()
+    const previewClear = vi.fn()
+    const { container } = render(
+      <>
+        <Scoped id="page" model={roadmapModel} arrows={{ ...arrowProps(roadmapModel), onClearStatusFilters: pageClear }} />
+        <dialog open>
+          <Scoped id="preview" model={roadmapModel} arrows={{ ...arrowProps(roadmapModel), onClearStatusFilters: previewClear }} />
+        </dialog>
+      </>,
+    )
+    // #timeline-section is no status control, so a click on it is an outside click for Lite's rules.
+    fireEvent.click(container.querySelector('#preview #timeline-section') as Element)
+    expect(previewClear).toHaveBeenCalledTimes(1)
+    expect(pageClear).not.toHaveBeenCalled()
+    // A click on the page itself (outside every dialog) is still the page's.
+    fireEvent.click(container.querySelector('#page #timeline-section') as Element)
+    expect(pageClear).toHaveBeenCalledTimes(1)
   })
 })

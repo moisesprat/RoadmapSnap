@@ -112,6 +112,31 @@ export interface ChangeSetResult {
   warnings: unknown[]
 }
 
+/** One report entry of a Lite import: a parse, schema or import-rule problem with where it is (line and/or config path). */
+export interface LiteImportEntry {
+  code: string
+  message: string
+  path: string | null
+  line: number | null
+}
+
+/** The report of POST /imports/lite/preview: blocking errors, warnings and what the import would create. */
+export interface LiteImportReport {
+  errors: LiteImportEntry[]
+  warnings: LiteImportEntry[]
+  counts: { deliverables: number; groups: number; dependencies: number }
+}
+
+/**
+ * The 200 answer of POST /imports/lite/preview. preview is the exact payload the workspace GET returns once the import
+ * is saved (null when the report has errors); suggestedName is the default workspace name.
+ */
+export interface LiteImportPreview {
+  preview: ApiWorkspaceWithProjects | null
+  report: LiteImportReport
+  suggestedName: string
+}
+
 export interface UserPreferences {
   theme: ThemeName
 }
@@ -232,6 +257,16 @@ export class ApiClient {
   /** The single roadmap write path: one atomic change set (D-03), checked against the loaded versions (D-10). */
   postChangeSet(workspaceId: string, body: ChangeSetBody): Promise<ChangeSetResult> {
     return this.request('POST', `/api/v1/workspaces/${workspaceId}/changesets`, body)
+  }
+
+  /** D-20: parses an uploaded config.js on the server (never executed) and answers with the report and the preview. */
+  previewLiteImport(body: { filename: string; source: string }): Promise<LiteImportPreview> {
+    return this.request('POST', '/api/v1/imports/lite/preview', body)
+  }
+
+  /** D-17: creates a NEW workspace from the same source; the server re-parses it and never reads a client model. */
+  confirmLiteImport(body: { name: string; filename: string; source: string }): Promise<{ workspace: WorkspaceSummary }> {
+    return this.request('POST', '/api/v1/imports/lite', body)
   }
 }
 

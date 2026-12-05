@@ -1,10 +1,10 @@
 // The thin SaaS header above the Lite area (D-02, D-04, UI-SPEC "Header, left to right"): product name, workspace
-// select, flexible space, then All deliverables, Add group and Add deliverable for editors and admins or the View only
-// badge for viewers, and the account menu. It scrolls away with the page on purpose: Lite's .filter-bar pins itself at top: 10px, and a pinned
+// select, flexible space, then Import Lite config, All deliverables, Add group and Add deliverable for editors and admins
+// or the View only badge for viewers, and the account menu. It scrolls away with the page on purpose: Lite's .filter-bar pins itself at top: 10px, and a pinned
 // header would cover it or force a different offset, which breaks parity. The header is `relative z-[110]`: a
 // stacking context above Lite's sticky .filter-bar (z-index 100 in packages/tokens/lite.css), so the account menu
-// dropdown, which is z-50 inside this context, paints over the filter bar. All deliverables, Add group and Add
-// deliverable only report the click; the page opens the matching dialog or the side panel, which render in the top layer
+// dropdown, which is z-50 inside this context, paints over the filter bar. Import Lite config, All deliverables, Add
+// group and Add deliverable only report the click; the page opens the matching dialog or the side panel, which render in the top layer
 // (native dialogs) and never touch the Lite area's view state. Gating on the role is cosmetic: the API answers 403 to a
 // viewer's write regardless.
 import type { WorkspaceSummary } from '../../api/client'
@@ -23,6 +23,8 @@ interface SaasHeaderProps {
   onAddDeliverable: () => void
   /** Editors' Add group: the page opens the Groups dialog with its name field focused. */
   onAddGroup: () => void
+  /** Editors' Import Lite config: the page opens the import dialog, which creates a new workspace. */
+  onImport: () => void
   /** Editors' All deliverables: the page opens the dialog that lists every deliverable, hidden ones included. */
   onShowAll: () => void
 }
@@ -34,6 +36,7 @@ export default function SaasHeader({
   onWorkspaceChange,
   onAddDeliverable,
   onAddGroup,
+  onImport,
   onShowAll,
 }: SaasHeaderProps) {
   const { can } = useRole()
@@ -69,6 +72,9 @@ export default function SaasHeader({
         <div className="flex-1" />
         {can('editor') ? (
           <>
+            <button type="button" className={secondaryButton} disabled={!hasWorkspace} onClick={onImport}>
+              Import Lite config
+            </button>
             <button type="button" className={secondaryButton} disabled={!hasWorkspace} onClick={onShowAll}>
               All deliverables
             </button>

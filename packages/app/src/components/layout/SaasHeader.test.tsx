@@ -54,6 +54,7 @@ function renderHeader(props: Partial<React.ComponentProps<typeof SaasHeader>> = 
           onWorkspaceChange={() => {}}
           onAddDeliverable={() => {}}
           onAddGroup={() => {}}
+          onImport={() => {}}
           onShowAll={() => {}}
           {...props}
         />
@@ -105,37 +106,42 @@ describe('SaasHeader', () => {
     expect(container.textContent).not.toMatch(/project/i)
   })
 
-  it('orders the editor header buttons All deliverables, Add group, Add deliverable and reports each click', async () => {
+  it('orders the editor header buttons Import Lite config, All deliverables, Add group, Add deliverable and reports each click', async () => {
     stubMe('editor')
+    const onImport = vi.fn()
     const onShowAll = vi.fn()
     const onAddGroup = vi.fn()
     const onAddDeliverable = vi.fn()
-    const { container } = renderHeader({ onShowAll, onAddGroup, onAddDeliverable })
+    const { container } = renderHeader({ onImport, onShowAll, onAddGroup, onAddDeliverable })
     await screen.findByRole('button', { name: 'Add deliverable' })
     const header = container.querySelector('header') as HTMLElement
     expect(
       within(header)
         .getAllByRole('button')
         .map((b) => b.getAttribute('aria-label') ?? b.textContent),
-    ).toEqual(['All deliverables', 'Add group', 'Add deliverable', 'Account menu'])
+    ).toEqual(['Import Lite config', 'All deliverables', 'Add group', 'Add deliverable', 'Account menu'])
+    fireEvent.click(screen.getByRole('button', { name: 'Import Lite config' }))
     fireEvent.click(screen.getByRole('button', { name: 'All deliverables' }))
     fireEvent.click(screen.getByRole('button', { name: 'Add group' }))
+    expect(onImport).toHaveBeenCalledTimes(1)
     expect(onShowAll).toHaveBeenCalledTimes(1)
     expect(onAddGroup).toHaveBeenCalledTimes(1)
     expect(onAddDeliverable).not.toHaveBeenCalled()
   })
 
-  it('draws All deliverables and Add group as secondary buttons from chromeClasses', async () => {
+  it('draws Import Lite config, All deliverables and Add group as secondary buttons from chromeClasses', async () => {
     stubMe('editor')
     renderHeader()
-    expect((await screen.findByRole('button', { name: 'All deliverables' })).className).toBe(secondaryButton)
+    expect((await screen.findByRole('button', { name: 'Import Lite config' })).className).toBe(secondaryButton)
+    expect(screen.getByRole('button', { name: 'All deliverables' }).className).toBe(secondaryButton)
     expect(screen.getByRole('button', { name: 'Add group' }).className).toBe(secondaryButton)
   })
 
-  it('disables All deliverables and Add group until a workspace is selected', async () => {
+  it('disables Import Lite config, All deliverables and Add group until a workspace is selected', async () => {
     stubMe('editor')
     renderHeader({ workspaces: [], workspaceId: null })
-    expect(await screen.findByRole('button', { name: 'All deliverables' })).toBeDisabled()
+    expect(await screen.findByRole('button', { name: 'Import Lite config' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'All deliverables' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Add group' })).toBeDisabled()
   })
 
@@ -161,6 +167,7 @@ describe('SaasHeader', () => {
     expect(screen.queryByRole('button', { name: 'Add deliverable' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Add group' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'All deliverables' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Import Lite config' })).toBeNull()
     // The only button a viewer has in the header is the account menu.
     expect(within(container.querySelector('header') as HTMLElement).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
       'Account menu',

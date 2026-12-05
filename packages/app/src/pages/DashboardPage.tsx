@@ -17,6 +17,7 @@ import SaasHeader from '../components/layout/SaasHeader'
 import AllDeliverablesDialog from '../components/edit/AllDeliverablesDialog'
 import DeliverablePanel from '../components/edit/DeliverablePanel'
 import GroupsDialog from '../components/edit/GroupsDialog'
+import ImportDialog from '../components/edit/ImportDialog'
 import { UndoToastProvider } from '../components/edit/UndoToast'
 import { useOptimisticChangeSet } from '../hooks/useChangeSet'
 import { useRole } from '../hooks/useRole'
@@ -68,6 +69,9 @@ function DashboardPageContent() {
   const [groupsOpen, setGroupsOpen] = useState(false)
   // The header's All deliverables lists every deliverable, hidden ones included, and opens the panel on the chosen one.
   const [allOpen, setAllOpen] = useState(false)
+  // The header's Import Lite config opens the import dialog; a finished import leaves its notice until it is dismissed.
+  const [importOpen, setImportOpen] = useState(false)
+  const [importedNotice, setImportedNotice] = useState<string | null>(null)
   // Set when the panel was opened from a marker press: the milestone whose date input takes focus.
   const [focusKey, setFocusKey] = useState<string | undefined>(undefined)
   const undoToast = useUndoToast()
@@ -84,19 +88,39 @@ function DashboardPageContent() {
     setAdding(false)
     setGroupsOpen(false)
     setAllOpen(false)
+    setImportOpen(false)
+    setImportedNotice(null)
     setFocusKey(undefined)
   }
 
+  // The import dialog is a native dialog (top layer), so it lives with the header and shows over every page state.
   const header = (
-    <SaasHeader
-      workspaces={workspaces}
-      workspacesLoading={workspacesLoading}
-      workspaceId={workspaceId}
-      onWorkspaceChange={selectWorkspace}
-      onAddDeliverable={() => setAdding(true)}
-      onAddGroup={() => setGroupsOpen(true)}
-      onShowAll={() => setAllOpen(true)}
-    />
+    <>
+      <SaasHeader
+        workspaces={workspaces}
+        workspacesLoading={workspacesLoading}
+        workspaceId={workspaceId}
+        onWorkspaceChange={selectWorkspace}
+        onAddDeliverable={() => setAdding(true)}
+        onAddGroup={() => setGroupsOpen(true)}
+        onImport={() => setImportOpen(true)}
+        onShowAll={() => setAllOpen(true)}
+      />
+      {can('editor') && (
+        <ImportDialog
+          open={importOpen}
+          today={today}
+          theme={theme}
+          onThemeChange={setTheme}
+          onClose={() => setImportOpen(false)}
+          onImported={(workspace) => {
+            // Import only ever creates: select the new workspace and say so. Nothing existing changed, so no undo toast.
+            selectWorkspace(workspace.id)
+            setImportedNotice(`Imported ${workspace.name} as a new workspace.`)
+          }}
+        />
+      )}
+    </>
   )
 
   const error = workspacesError ?? projectsError
@@ -157,6 +181,7 @@ function DashboardPageContent() {
   }
 
   const notices: Notice[] = []
+  if (importedNotice) notices.push({ id: 'imported', text: importedNotice, onDismiss: () => setImportedNotice(null) })
   if (projectsData.projects.length === 0) {
     notices.push({ id: 'no-deliverables', text: can('editor') ? NO_DELIVERABLES_EDITOR : NO_DELIVERABLES_VIEWER })
   }

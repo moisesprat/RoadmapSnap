@@ -3,7 +3,7 @@
 // dashboard and the timeline grid, the dependency-arrow overlay, then the footers. `.filter-bar` stays a direct
 // child of `.lite-area` so its sticky positioning behaves as in Lite (Pitfall 6). All view state lives in
 // useLiteViewState; every change re-renders the whole area (the equivalent of Lite's renderRoadmap()).
-import { useCallback, useMemo, useRef } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import {
   buildDashboardModel,
   buildFilterBarModel,
@@ -30,7 +30,14 @@ export interface LiteRoadmapViewProps {
   today: string
   theme: ThemeName
   onThemeChange: (theme: ThemeName) => void
-  onExportError: (err: unknown) => void
+  /** Not used by the preview variant, which has no export controls. */
+  onExportError?: (err: unknown) => void
+  /**
+   * 'preview' is the read-only copy the import dialog shows: no export controls, no footers, no data-editable and no
+   * drag tooltip, whatever else is passed. It keeps its own view state, so its filters, zoom and graph never touch
+   * the page's. Default: the page's full Lite area.
+   */
+  variant?: 'page' | 'preview'
   /** Changing it (the workspace id) resets filter, sort, zoom, collapsed groups and the dependency graph. */
   resetKey?: string
   /**
@@ -48,7 +55,11 @@ export interface LiteRoadmapViewProps {
 
 const NOOP = () => {}
 
-function LiteRoadmapArea({ config, today, theme, onThemeChange, onExportError, editing }: LiteRoadmapViewProps) {
+function LiteRoadmapArea({ config, today, theme, onThemeChange, onExportError, variant, editing: editingProp }: LiteRoadmapViewProps) {
+  const preview = variant === 'preview'
+  const editing = preview ? undefined : editingProp
+  // The area's element, kept as state so the arrow overlay re-measures inside it once it exists.
+  const [area, setArea] = useState<HTMLElement | null>(null)
   const [state, actions] = useLiteViewState()
   const roadmap = useMemo(() => buildRoadmapModel({ config, state, today, theme }), [config, state, today, theme])
   const dashboard = useMemo(() => buildDashboardModel(roadmap), [roadmap])
@@ -83,7 +94,7 @@ function LiteRoadmapArea({ config, today, theme, onThemeChange, onExportError, e
   })
 
   return (
-    <div className="lite-area" data-editable={editing ? 'true' : undefined}>
+    <div className="lite-area" data-editable={editing ? 'true' : undefined} ref={setArea}>
       <LiteFilterBar
         model={filterBar}
         search={state.filter.search}
@@ -92,7 +103,7 @@ function LiteRoadmapArea({ config, today, theme, onThemeChange, onExportError, e
         theme={theme}
         onThemeChange={onThemeChange}
       />
-      <LiteExportControls config={config} today={today} onExportError={onExportError} />
+      {!preview && <LiteExportControls config={config} today={today} onExportError={onExportError} />}
       <div className="roadmap-container" id="roadmap-export">
         <LiteDashboard
           model={dashboard}
@@ -119,8 +130,9 @@ function LiteRoadmapArea({ config, today, theme, onThemeChange, onExportError, e
         layoutKey={layoutKey}
         onCloseGraph={actions.closeGraph}
         onClearStatusFilters={actions.clearStatusFilters}
+        area={area}
       />
-      <LiteFooter />
+      {!preview && <LiteFooter />}
       {/* A portal on document.body: nothing is added to the Lite area. */}
       {editing?.onMoveMilestone && <DragTooltip ref={tooltipRef} />}
     </div>

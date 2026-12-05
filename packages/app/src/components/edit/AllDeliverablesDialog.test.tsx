@@ -166,6 +166,7 @@ function Page() {
         onWorkspaceChange={() => {}}
         onAddDeliverable={() => {}}
         onAddGroup={() => {}}
+          onImport={() => {}}
         onShowAll={() => setAllOpen(true)}
       />
       <AllDeliverablesDialog open={allOpen} payload={payload} onEdit={setEditingId} onClose={() => setAllOpen(false)} />
