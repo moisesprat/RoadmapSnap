@@ -3,17 +3,20 @@
 // dashboard and the timeline grid, the dependency-arrow overlay, then the footers. `.filter-bar` stays a direct
 // child of `.lite-area` so its sticky positioning behaves as in Lite (Pitfall 6). All view state lives in
 // useLiteViewState; every change re-renders the whole area (the equivalent of Lite's renderRoadmap()).
-import { useMemo } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import {
   buildDashboardModel,
   buildFilterBarModel,
   buildRoadmapModel,
   groupNamesOf,
+  liteToIso,
 } from '@roadmapsnap/core'
 import type { RoadmapConfig, ThemeName } from '@roadmapsnap/core'
 import { useLiteViewState } from '../../hooks/useLiteViewState'
-import { useMilestoneDrag } from '../../hooks/useMilestoneDrag'
+import { earlierThanPrevious, useMilestoneDrag } from '../../hooks/useMilestoneDrag'
 import type { MarkerTarget, MilestoneChange } from '../../hooks/useMilestoneDrag'
+import DragTooltip from '../edit/DragTooltip'
+import type { DragTooltipHandle } from '../edit/DragTooltip'
 import { LiteDashboard } from './LiteDashboard'
 import { LiteDependencyArrows } from './LiteDependencyArrows'
 import { LiteExportControls } from './LiteExportControls'
@@ -59,10 +62,24 @@ function LiteRoadmapArea({ config, today, theme, onThemeChange, onExportError, e
     [state.zoom, state.sort, state.filter, state.groupCollapsed, state.showGantt],
   )
 
+  // D-07: the date the drag would set, against the nearest earlier dated milestone of the same deliverable.
+  const tooltipRef = useRef<DragTooltipHandle>(null)
+  const previousFor = useCallback(
+    (target: MarkerTarget, iso: string) => {
+      const source = deliverables.find((d) => d.name === target.name)
+      if (!source) return null
+      const milestones: Record<string, string | null> = {}
+      for (const [key, value] of Object.entries(source.milestones || {})) milestones[key] = liteToIso(value)
+      return earlierThanPrevious({ workflow: roadmap.workflow, milestones, key: target.key, iso })
+    },
+    [deliverables, roadmap.workflow],
+  )
   const drag = useMilestoneDrag({
     months: roadmap.timeline.months,
     onCommit: editing?.onMoveMilestone ?? NOOP,
     onClickOpen: editing?.onOpenAtMilestone ?? NOOP,
+    tooltipRef,
+    previousFor,
   })
 
   return (
@@ -104,6 +121,8 @@ function LiteRoadmapArea({ config, today, theme, onThemeChange, onExportError, e
         onClearStatusFilters={actions.clearStatusFilters}
       />
       <LiteFooter />
+      {/* A portal on document.body: nothing is added to the Lite area. */}
+      {editing?.onMoveMilestone && <DragTooltip ref={tooltipRef} />}
     </div>
   )
 }

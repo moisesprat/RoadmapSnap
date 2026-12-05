@@ -163,11 +163,16 @@ function SourceRow({ row, model, onToggleGraph, onEditRow, onMarkerPointerDown }
           <div
             key={index}
             className={classes('milestone-marker', marker.slotClass)}
-            onPointerDown={
-              onMarkerPointerDown
-                ? (event) => onMarkerPointerDown(event, { name: row.name, key: marker.key, short: marker.short })
-                : undefined
-            }
+            // Editors only (UI-SPEC): an accessible name that says what the marker is and how to change it. No tab stop;
+            // the keyboard path to the same change is the date input in the panel, reached from the row name.
+            {...(onMarkerPointerDown
+              ? {
+                  role: 'group' as const,
+                  'aria-label': `${row.name}, ${marker.title}, ${marker.dateText}. Drag to move, or open the deliverable to edit.`,
+                  onPointerDown: (event: PointerEvent<HTMLElement>) =>
+                    onMarkerPointerDown(event, { name: row.name, key: marker.key, short: marker.short }),
+                }
+              : {})}
             style={
               marker.hideLabel
                 ? {

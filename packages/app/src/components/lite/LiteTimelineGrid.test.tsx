@@ -6,8 +6,6 @@ import { LiteTimelineGrid } from './LiteTimelineGrid'
 import { normalizeHtmlString, normalizeMarkup } from '../../test/goldenMarkup'
 import { liteModelFor } from '../../test/liteRenderer'
 import { firePointer } from '../../test/pointer'
-// The stylesheet as text, for the interaction-CSS checks below (Vite's ?raw import; the app has no node types).
-import componentsCss from '../../../../tokens/components.css?raw'
 // @ts-ignore Lite fixtures are plain JavaScript without declarations
 import { minimalConfig } from '../../../../../tests/fixtures/config.minimal.js'
 // @ts-ignore
@@ -287,7 +285,19 @@ describe('LiteTimelineGrid marker press (D-06)', () => {
   })
 })
 
+// The app has no Node type declarations, so the fs module is reached through a dynamic import of a variable (as in
+// pageIsolation.test.tsx). A ?raw import of a stylesheet is empty under Vitest's CSS handling.
+const FS_MODULE = 'node:fs'
+const tokensRoot = decodeURIComponent(import.meta.url.replace(/^file:\/\//, '')).replace(/app\/src\/components\/lite\/[^/]*$/, 'tokens/')
+
 describe('LiteTimelineGrid marker accessibility and interaction CSS (D-06)', () => {
+  let componentsCss = ''
+  beforeAll(async () => {
+    const fs = await import(/* @vite-ignore */ FS_MODULE)
+    componentsCss = fs.readFileSync(tokensRoot + 'components.css', 'utf8') as string
+    expect(componentsCss.length).toBeGreaterThan(0)
+  })
+
   it('names each marker for editors, without a tab stop; with editable false markers have no name and no handler', async () => {
     const { roadmapModel } = await liteModelFor(fixtures.complex)
     const editable = render(

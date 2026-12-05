@@ -7,9 +7,10 @@
 // The gesture is a state machine on document listeners and the marker element itself: the marker is moved by setting
 // its style.left, so a pointer move never re-renders the Lite area (T-03-29). React sees one change, on release.
 import { useCallback, useEffect, useRef } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
-import { calculatePosition, liteToIso, positionToDate } from '@roadmapsnap/core'
-import type { Month } from '@roadmapsnap/core'
+import type { PointerEvent as ReactPointerEvent, RefObject } from 'react'
+import { calculatePosition, formatDateDisplay, getMilestones, isIsoDate, liteToIso, positionToDate } from '@roadmapsnap/core'
+import type { Month, WorkflowItem } from '@roadmapsnap/core'
+import type { DragTooltipHandle } from '../components/edit/DragTooltip'
 
 /** Movement under this many pixels is a click, not a drag. */
 export const DRAG_THRESHOLD_PX = 3
@@ -40,6 +41,38 @@ export interface MilestoneDragOptions {
   onCommit: (change: MilestoneChange) => boolean | void
   /** Called on a press that did not become a drag. */
   onClickOpen: (target: MarkerTarget) => void
+  /** The tooltip shown while dragging (a DragTooltip's handle). Without one the drag has no tooltip. */
+  tooltipRef?: RefObject<DragTooltipHandle | null>
+  /**
+   * The short of the previous dated milestone when `iso` is earlier than its date (D-07), else null. Only advises the
+   * tooltip: it never stops a drop.
+   */
+  previousFor?: (target: MarkerTarget, iso: string) => string | null
+}
+
+/**
+ * D-07, the rule core applyOps warns with: the date is earlier than the nearest earlier workflow milestone that has a
+ * date. Returns that milestone's short, or null when the date is not earlier or no earlier milestone is dated.
+ * `milestones` maps workflow keys to ISO dates.
+ */
+export function earlierThanPrevious({
+  workflow,
+  milestones,
+  key,
+  iso,
+}: {
+  workflow: WorkflowItem[]
+  milestones: Record<string, string | null | undefined>
+  key: string
+  iso: string
+}): string | null {
+  const defs = getMilestones(workflow)
+  for (let i = defs.findIndex((m) => m.key === key) - 1; i >= 0; i--) {
+    const previous = milestones[defs[i].key]
+    if (typeof previous !== 'string' || !isIsoDate(previous)) continue
+    return iso < previous ? defs[i].short : null
+  }
+  return null
 }
 
 interface TrackRect {
@@ -102,6 +135,8 @@ export function useMilestoneDrag(options: MilestoneDragOptions) {
       }
     }
 
+    const tooltip = latest.current.tooltipRef?.current ?? null
+    const previousBodySelect = document.body.style.userSelect
     let dragging = false
     let current: { lite: string; iso: string } | null = null
 
@@ -114,18 +149,40 @@ export function useMilestoneDrag(options: MilestoneDragOptions) {
       if (!dragging) {
         if (Math.hypot(move.clientX - startX, move.clientY - startY) < DRAG_THRESHOLD_PX) return
         dragging = true
+        marker.classList.add('is-dragging')
+        document.body.style.userSelect = 'none'
       }
       const lite = liteAtPointer(move.clientX - grabOffset, track!.getBoundingClientRect(), latest.current.months)
       const iso = liteToIso(lite)
       if (lite === null || iso === null) return
-      current = { lite, iso }
-      place(lite)
+      if (!current || current.lite !== lite) {
+        current = { lite, iso }
+        place(lite)
+        if (tooltip) {
+          const previous = latest.current.previousFor?.(target, iso) ?? null
+          tooltip.show({
+            primary: `${target.short ?? target.key} · ${formatDateDisplay(lite)}`,
+            note: previous ? `Earlier than ${previous}. This is allowed.` : undefined,
+          })
+        }
+      }
+      tooltip?.move(move.clientX, move.clientY)
+    }
+
+    function onKey(key: KeyboardEvent) {
+      if (key.key !== 'Escape') return
+      key.preventDefault()
+      onCancel()
     }
 
     function end() {
       document.removeEventListener('pointermove', onMove)
       document.removeEventListener('pointerup', onUp)
       document.removeEventListener('pointercancel', onCancel)
+      document.removeEventListener('keydown', onKey)
+      marker.classList.remove('is-dragging')
+      document.body.style.userSelect = previousBodySelect
+      tooltip?.hide()
       if (pointerId !== null && typeof marker.releasePointerCapture === 'function') {
         try {
           marker.releasePointerCapture(pointerId)
@@ -159,6 +216,7 @@ export function useMilestoneDrag(options: MilestoneDragOptions) {
     document.addEventListener('pointermove', onMove)
     document.addEventListener('pointerup', onUp)
     document.addEventListener('pointercancel', onCancel)
+    document.addEventListener('keydown', onKey)
     abortRef.current = () => {
       end()
       marker.style.left = originalLeft

@@ -130,7 +130,7 @@ describe('useMilestoneDrag', () => {
   })
 
   it('returns the marker to its place when onCommit says nothing was started', () => {
-    const onCommit = vi.fn(() => false)
+    const onCommit = vi.fn((_change: MilestoneChange) => false)
     const { getByTestId } = render(createElement(Harness, { onCommit, onClickOpen: vi.fn() }))
     const marker = getByTestId('marker')
     firePointer(marker, 'pointerdown', { clientX: MARKER_X, clientY: 120 })
@@ -249,7 +249,7 @@ describe('useMilestoneDrag cancel, clamp and isolation (D-06, D-07)', () => {
   })
 
   it('clamps a pointer beyond the track to the first or last visible day, never to a neighboring marker', () => {
-    const onCommit = vi.fn(() => false)
+    const onCommit = vi.fn((_change: MilestoneChange) => false)
     const { marker } = setup({ onCommit })
     // The other marker sits at 70%; dragging past it must not stop there.
     firePointer(marker, 'pointerdown', { clientX: MARKER_X, clientY: 300 })
@@ -263,7 +263,7 @@ describe('useMilestoneDrag cancel, clamp and isolation (D-06, D-07)', () => {
   })
 
   it('ignores vertical movement: the same x on any row height gives the same day', () => {
-    const onCommit = vi.fn(() => false)
+    const onCommit = vi.fn((_change: MilestoneChange) => false)
     const { marker } = setup({ onCommit })
     const dates: string[] = []
     for (const y of [20, 300, 900]) {

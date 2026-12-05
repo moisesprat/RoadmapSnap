@@ -517,4 +517,33 @@ describe('DashboardPage milestone drag (D-06)', () => {
     expect(marker.style.left).toBe(before)
     restore.mockRestore()
   })
+
+  it('moves only the grabbed marker mid-drag, shows the tooltip outside .lite-area, and Escape restores everything', async () => {
+    const restore = mockTrackRects()
+    const fetchMock = stubApi({ workspaces: ONE_WORKSPACE, projects: payload() })
+    const { container } = renderPage()
+    const marker = await alphaMarker(container)
+    const styles = () =>
+      Array.from(container.querySelectorAll('.milestone-marker, .gantt-bar')).map((el) => el.getAttribute('style'))
+    const before = styles()
+    const startX = TRACK.left + (parseFloat(marker.style.left) / 100) * TRACK.width
+
+    firePointer(marker, 'pointerdown', { clientX: startX, clientY: 100 })
+    firePointer(document, 'pointermove', { clientX: startX + 80, clientY: 100 })
+    const during = styles()
+    const changed = during.map((style, index) => (style !== before[index] ? index : -1)).filter((index) => index >= 0)
+    expect(changed).toHaveLength(1)
+    expect(Array.from(container.querySelectorAll('.milestone-marker, .gantt-bar'))[changed[0]]).toBe(marker)
+    const tip = document.body.querySelector('.drag-tooltip') as HTMLElement
+    expect(tip.hidden).toBe(false)
+    expect(tip.closest('.lite-area')).toBeNull()
+    expect(tip.textContent).toMatch(/^M1 · \d+ [A-Z][a-z]{2}/)
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(styles()).toEqual(before)
+    expect(tip.hidden).toBe(true)
+    firePointer(document, 'pointerup', { clientX: startX + 80, clientY: 100 })
+    expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith('/changesets') && init?.method === 'POST')).toBe(false)
+    restore.mockRestore()
+  })
 })

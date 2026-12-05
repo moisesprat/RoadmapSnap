@@ -1369,7 +1369,8 @@
    Edit affordances: SaaS only, inert in Lite
    The app sets data-editable="true" on .lite-area for editors only; Lite never does, so none of this applies there.
    Cursor, underline on hover and the keyboard focus ring only: no color, size, spacing or display change, so a static
-   screenshot of the Lite area cannot differ (parity guardrail, D-01). Marker grab cursors arrive with drag.
+   screenshot of the Lite area cannot differ (parity guardrail, D-01). Marker drag (D-06): a grab cursor and no touch
+   panning at rest; the outline and the raised stacking only on the marker being dragged (the hook sets .is-dragging).
    ============================================ */
 .lite-area[data-editable="true"] .source-name-text {
     cursor: pointer;
@@ -1383,4 +1384,13 @@
 }
 .lite-area[data-editable="true"] .gantt-bar {
     cursor: pointer;
+}
+.lite-area[data-editable="true"] .milestone-marker {
+    cursor: grab;
+    touch-action: none;
+}
+.lite-area[data-editable="true"] .milestone-marker.is-dragging {
+    cursor: grabbing;
+    outline: 2px solid var(--color-accent);
+    z-index: 5;
 }
