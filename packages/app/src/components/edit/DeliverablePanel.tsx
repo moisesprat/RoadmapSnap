@@ -212,7 +212,18 @@ function PanelForm({
     isEdit && (gone || (saveError?.code === 'NOT_FOUND' && namesDeliverable(saveError.details, snapshot.project?.id)))
   const isConflict = !isDeleted && saveError?.status === 409 && saveError.code === 'CONFLICT'
   const isForbidden = !isDeleted && !isConflict && saveError?.status === 403
-  const isFailure = !isDeleted && !isConflict && !isForbidden && changeSet.isError
+  // D-09: a loop the server found (the client's check is advisory) shows where the browser's own loop message shows,
+  // on the row that produced it, or under the section when none matches. It is not a generic failure.
+  const serverCycle = useMemo(() => {
+    if (saveError?.status !== 422 || saveError.code !== 'CYCLE' || !Array.isArray(saveError.details)) return null
+    const item = (saveError.details as { code?: unknown; opIndex?: unknown; message?: unknown }[]).find(
+      (detail) => detail.code === 'CYCLE',
+    )
+    if (!item) return null
+    const row = typeof item.opIndex === 'number' ? built.dependencyRows[item.opIndex] : undefined
+    return { row, message: typeof item.message === 'string' ? item.message : saveError.message }
+  }, [saveError, built])
+  const isFailure = !isDeleted && !isConflict && !isForbidden && !serverCycle && changeSet.isError
   const blocked = isDeleted || isConflict
 
   // Focus Name, or the milestone's date input when opened from a marker press. Registered for the dialog's open effect
@@ -260,6 +271,11 @@ function PanelForm({
   }
   function set<K extends keyof Draft>(field: K, value: Draft[K]) {
     setDraft((current) => ({ ...current, [field]: value }))
+  }
+  // Any change to the rows retires the server's loop answer: it described the change set that was sent.
+  function setDependencies(next: Draft['dependencies']) {
+    if (serverCycle) changeSet.reset()
+    set('dependencies', next)
   }
 
   // Save with an error shows every message and focuses the first invalid control, in the panel's order.
@@ -389,6 +405,13 @@ function PanelForm({
   const linkErrorId = `${ids}-link-error`
   const bannerId = `${ids}-banner`
   const firstDateError = milestones.find((m) => fieldErrors.dates[m.key])
+  const dependencyErrorId = (index: number) => `${ids}-dependency-${index}-error`
+  const dependencySectionErrorId = `${ids}-dependency-error`
+  // The browser dry run's message per row; a server loop answer joins it on its row (or under the section).
+  const dependencyErrors: Record<number, string> = {}
+  for (const [row, error] of Object.entries(fieldErrors.dependencies)) dependencyErrors[Number(row)] = error.message
+  if (serverCycle && serverCycle.row !== undefined) dependencyErrors[serverCycle.row] = serverCycle.message
+  const firstDependencyError = Object.keys(dependencyErrors).map(Number).sort((a, b) => a - b)[0]
   // The id of the first message that is both showing and the reason Save is disabled.
   const submitDescribedBy = blocked
     ? bannerId
@@ -400,7 +423,11 @@ function PanelForm({
         ? linkErrorId
         : firstDateError
           ? dateErrorId(firstDateError.key)
-          : undefined
+          : firstDependencyError !== undefined
+            ? dependencyErrorId(firstDependencyError)
+            : serverCycle
+              ? dependencySectionErrorId
+              : undefined
 
   return (
     <form onSubmit={handleSubmit} noValidate className="flex h-full min-w-0 flex-col">
@@ -655,8 +682,14 @@ function PanelForm({
         </section>
         <DependencyPicker
           draftDependencies={draft.dependencies}
-          onChange={(next) => set('dependencies', next)}
+          onChange={setDependencies}
           candidates={candidates}
+          workflow={model.workspace.workflow}
+          errorsByRow={dependencyErrors}
+          errorIdFor={dependencyErrorId}
+          sectionError={serverCycle && serverCycle.row === undefined ? serverCycle.message : undefined}
+          sectionErrorId={dependencySectionErrorId}
+          thisName={draft.name.trim()}
         />
       </div>
       {confirmingClose ? (
@@ -689,8 +722,8 @@ function PanelForm({
           </button>
           <button
             type="submit"
-            disabled={isPending || hasErrors || blocked || refreshing}
-            aria-describedby={hasErrors || blocked ? submitDescribedBy : undefined}
+            disabled={isPending || hasErrors || blocked || refreshing || serverCycle !== null}
+            aria-describedby={hasErrors || blocked || serverCycle ? submitDescribedBy : undefined}
             className={primaryButton}
           >
             {submitLabel}

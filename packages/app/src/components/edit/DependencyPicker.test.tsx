@@ -290,7 +290,7 @@ describe('DependencyPicker loops (D-09)', () => {
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Remove dependency on A' }))
     expect(screen.queryByText(LOOP_MESSAGE)).toBeNull()
-    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled() // nothing changed, but not for a loop
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
   })
 })
 
