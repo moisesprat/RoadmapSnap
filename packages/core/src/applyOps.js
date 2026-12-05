@@ -688,7 +688,20 @@ function checkGroupName(ctx, raw, selfId, opIndex) {
  * @returns {ApplyGroup | null}
  */
 function resolveGroup(ctx, value, opIndex) {
-    const row = typeof value === 'string' ? ctx.groups.get(value) : undefined;
+    /** @type {ApplyGroup | undefined} */
+    let row;
+    if (typeof value === 'string' && UUID_PATTERN.test(value)) {
+        row = ctx.groups.get(value);
+    } else if (typeof value === 'string') {
+        // A ref names a group created earlier in the set (the undo of a delete recreates the group under one).
+        const entry = ctx.refs.get(value);
+        if (!entry || entry.kind !== 'group') {
+            addError(ctx, ERROR_CODES.UNKNOWN_REF, opIndex, '"' + value + '" is not a group created earlier in this change set.', { ref: value });
+            return null;
+        }
+        if (entry.id === null) return null;
+        row = ctx.groups.get(entry.id);
+    }
     if (!row) {
         addError(ctx, ERROR_CODES.NOT_FOUND, opIndex, 'Group not found in this workspace.', { id: value });
         return null;
@@ -748,20 +761,20 @@ function setNonFilterable(ctx, list) {
 }
 
 /**
- * Drops the undo ops that rename or move a group that is deleted later in the set (the undo recreates it). When the
- * group did not exist before the set, the group field of undo ops that put a deliverable back into it goes too;
- * otherwise those ops are kept and re-pointed at the group's restore ref.
+ * Called when a group that the set created is deleted later in the same set. The group never existed before the set, so
+ * the undo ops that create, rename or move it go, and so does the group field of the undo ops that put a deliverable
+ * back into it. (A group that existed before the set keeps all of these: its undo recreates it at the position and under
+ * the name it had at delete time, and the earlier rename and move undo ops are re-pointed at that restore ref.)
  * @param {Ctx} ctx
  * @param {string} id
- * @param {boolean} existedBefore
  */
-function purgeGroupMentions(ctx, id, existedBefore) {
+function purgeCreatedGroupMentions(ctx, id) {
     for (let k = 0; k < ctx.inverseByOp.length; k++) {
         const list = ctx.inverseByOp[k];
         if (!list) continue;
         ctx.inverseByOp[k] = list.filter(o => {
             if (o.id === id && typeof o.op === 'string' && o.op.startsWith('group.')) return false;
-            if (!existedBefore && o.op === 'task.update' && o.patch && o.patch.group === id) {
+            if (o.op === 'task.update' && o.patch && o.patch.group === id) {
                 const { group, ...rest } = o.patch;
                 if (Object.keys(rest).length === 0) return false;
                 o.patch = rest;
@@ -836,15 +849,15 @@ function opGroupDelete(ctx, op, index) {
         ctx.restoreCounter += 1;
         const restoreRef = 'restore_' + ctx.restoreCounter;
         ctx.groupRestoreRefs.set(id, restoreRef);
-        // The undo recreates the group under the name it had when the set began, at the position it holds now.
-        const original = ctx.original.groups.get(id);
+        // The undo recreates the group as it is now: same name, same position. Any rename or move of this group earlier in
+        // the set has its own undo op, which runs after this one and is re-pointed at the restore ref, so the group ends
+        // up at its starting name and position (and the groups around it where they started).
         inverse.push({
-            op: 'group.create', ref: restoreRef, name: original ? original.name : group.name, position: previousIndex, nonFilterable: flagged,
+            op: 'group.create', ref: restoreRef, name: group.name, position: previousIndex, nonFilterable: flagged,
         });
         for (const member of members) inverse.push({ op: 'task.update', id: member.id, patch: { group: restoreRef } });
     }
-    // Earlier undo ops that rename or move this group are covered by recreating it.
-    purgeGroupMentions(ctx, id, !wasCreated);
+    if (wasCreated) purgeCreatedGroupMentions(ctx, id);
 
     ctx.groups.delete(id);
     order.splice(previousIndex, 1);
@@ -1151,6 +1164,7 @@ export function applyOps(model, ops, opts) {
                 dependsOn: ctx.restoreRefs.get(inverseOp.dependsOn) || inverseOp.dependsOn,
             };
         }
+        if (inverseOp.op === 'group.rename' || inverseOp.op === 'group.move') return { ...inverseOp, id: groupRef(inverseOp.id) };
         if (inverseOp.op === 'task.create') return { ...inverseOp, group: groupRef(inverseOp.group) };
         if (inverseOp.op === 'task.update' && Object.hasOwn(inverseOp.patch, 'group')) {
             return { ...inverseOp, patch: { ...inverseOp.patch, group: groupRef(inverseOp.patch.group) } };

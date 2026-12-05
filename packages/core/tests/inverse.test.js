@@ -192,6 +192,57 @@ const CASES = [
     ],
     expected: { [P1]: 3, [G2]: 2 },
   },
+  {
+    name: 'group.move then group.delete of the same group (restores the starting order)',
+    base: payloadWithGroups,
+    ops: [
+      { op: 'group.move', id: G2, toIndex: 0 },
+      { op: 'group.delete', id: G2 },
+    ],
+    expected: { [G2]: 2 },
+  },
+  {
+    name: 'group.move, group.rename and group.delete of the first group, moved to the end',
+    base: payloadWithGroups,
+    ops: [
+      { op: 'group.move', id: G1, toIndex: 3 },
+      { op: 'group.rename', id: G1, name: 'Core' },
+      { op: 'group.delete', id: G1 },
+    ],
+    expected: { [G1]: 1 },
+  },
+  {
+    name: 'group.delete after moves of other groups around it',
+    base: payloadWithGroups,
+    ops: [
+      { op: 'group.move', id: G2, toIndex: 0 },
+      { op: 'group.move', id: G3, toIndex: 0 },
+      { op: 'group.delete', id: G2 },
+      { op: 'group.move', id: G1, toIndex: 1 },
+    ],
+    expected: { [G1]: 1, [G2]: 2, [G3]: 4 },
+  },
+  {
+    name: 'group.rename frees a name that another group then takes, then the first is deleted',
+    base: payloadWithGroups,
+    ops: [
+      { op: 'group.rename', id: G2, name: 'Warehouse' },
+      { op: 'group.rename', id: G3, name: 'Data' },
+      { op: 'group.delete', id: G2 },
+    ],
+    expected: { [G2]: 2, [G3]: 4 },
+  },
+  {
+    name: 'group.create, group.move and group.delete of a group that did not exist before',
+    base: payloadWithGroups,
+    ops: [
+      { op: 'group.create', ref: 'g1', name: 'Mobile' },
+      { op: 'group.move', id: 'g1', toIndex: 0 },
+      { op: 'group.rename', id: 'g1', name: 'Apps' },
+      { op: 'group.delete', id: G1 },
+    ],
+    expected: { [G1]: 1 },
+  },
 ];
 
 function stripEdges(model, id) {
@@ -243,4 +294,39 @@ test('inverse: a stale inverse (someone edited the entity after the change set) 
 test('inverse: null when the change set failed', () => {
   const result = applyOps(payloadToModel(payload()), [{ op: 'task.delete', id: uuid(777) }], { newId: makeNewId(), expected: { [uuid(777)]: 1 } });
   assert.equal(result.inverse, null);
+});
+
+// A seeded random walk over the group ops: every set, followed by its inverse, must return the starting group order,
+// names and flags (D-12). The deterministic generator keeps a failure reproducible from its seed.
+test('inverse: random group.move / rename / delete sets are undone to the starting group order', () => {
+  let seed = 20260101;
+  const rand = (n) => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return Math.floor((seed / 4294967296) * n);
+  };
+  for (let round = 0; round < 400; round++) {
+    const original = payloadToModel(payloadWithGroups());
+    const live = [G1, G2, G3];
+    const ops = [];
+    const expected = {};
+    const length = 1 + rand(5);
+    let name = 0;
+    for (let i = 0; i < length && live.length > 0; i++) {
+      const id = live[rand(live.length)];
+      expected[id] = original.groups.get(id).version;
+      const kind = rand(3);
+      if (kind === 0) ops.push({ op: 'group.move', id, toIndex: rand(live.length + 1) });
+      else if (kind === 1) ops.push({ op: 'group.rename', id, name: 'N' + name++ });
+      else {
+        ops.push({ op: 'group.delete', id });
+        live.splice(live.indexOf(id), 1);
+      }
+    }
+    const newId = makeNewId();
+    const forward = applyOps(original, ops, { newId, expected });
+    assert.equal(forward.ok, true, JSON.stringify([ops, forward.errors]));
+    const back = applyOps(forward.model, forward.inverse.ops, { newId, expected: forward.inverse.expected });
+    assert.equal(back.ok, true, JSON.stringify([ops, back.errors]));
+    assert.deepEqual(normalized(back.model), normalized(original), JSON.stringify(ops));
+  }
 });

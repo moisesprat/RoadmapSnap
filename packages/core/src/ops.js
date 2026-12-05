@@ -85,8 +85,10 @@ const PATCH_FIELDS = Object.freeze({
 
 const OP_SPECS = Object.freeze({
     'group.create': { required: { name: 'string' }, optional: { ref: 'ref', position: 'index', nonFilterable: 'boolean' } },
-    'group.rename': { required: { id: 'id', name: 'string' }, optional: {} },
-    'group.move': { required: { id: 'id', toIndex: 'index' }, optional: {} },
+    // rename and move also take the ref of a group created earlier in the set: the undo of a delete recreates the group
+    // under a restore ref and re-points the rename and move ops of the same set at it.
+    'group.rename': { required: { id: 'reference', name: 'string' }, optional: {} },
+    'group.move': { required: { id: 'reference', toIndex: 'index' }, optional: {} },
     'group.delete': { required: { id: 'id' }, optional: {} },
     'task.create': {
         required: { name: 'string' },
