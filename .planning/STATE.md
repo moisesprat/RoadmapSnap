@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 03
 current_phase_name: Change Engine, Manual Editing & Lite Import
 status: executing
-stopped_at: Completed 03-15-PLAN.md
-last_updated: "2026-12-05T06:20:05.445Z"
+stopped_at: Completed 03-16-PLAN.md
+last_updated: "2026-12-05T06:30:33.433Z"
 last_activity: 2026-11-29
 last_activity_desc: Phase 03 execution started
-state_head: 7458a6231f8aac7f9e82f6c820ba18f1acf6704f
+state_head: e1dfd50447bd7b7f74f2aa66d2c97fb7a291667f
 progress:
   total_phases: 7
   completed_phases: 2
   total_plans: 47
-  completed_plans: 43
+  completed_plans: 44
   percent: 29
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-27)
 ## Current Position
 
 Phase: 03 (Change Engine, Manual Editing & Lite Import) — EXECUTING
-Plan: 16 of 19
+Plan: 17 of 19
 Status: Ready to execute
 Last activity: 2026-11-29 — Phase 03 execution started
 
@@ -100,6 +100,7 @@ Progress: [███░░░░░░░] 29%
 | Phase 03 P14 | 8 min | 3 tasks | 13 files |
 | Phase 03 P13 | 25 min | 3 tasks | 9 files |
 | Phase 03 P15 | 8 min | 3 tasks | 5 files |
+| Phase 03 P16 | 8 min | 3 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -201,6 +202,8 @@ Recent decisions affecting current work:
 - [Phase 03]: 03-13: the 512 KiB upload limit is a handler byte check so it answers 413 (a schema maxLength would answer 400)
 - [Phase 03]: 03-15: Loops in the dependency picker come from the core applyOps dry run and its formatCycleMessage text; a server 422 CYCLE shows on the same row and keeps Save disabled until a row changes
 - [Phase 03]: 03-15: Dependency ops send explicit null From/To for Lite's default endpoints; removes precede adds in one change set
+- [Phase 03]: 03-16: group dialogs refuse to close while a change is saving, since the undo toast is raised from the form's mutation callbacks
+- [Phase 03]: 03-16: renaming a group to its own current name posts nothing; case-only changes are allowed (self excluded from the duplicate check)
 
 ### Pending Todos
 
@@ -236,6 +239,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-05T06:20:05.356Z
-Stopped at: Completed 03-15-PLAN.md
+Last session: 2026-12-05T06:30:33.345Z
+Stopped at: Completed 03-16-PLAN.md
 Resume file: None
