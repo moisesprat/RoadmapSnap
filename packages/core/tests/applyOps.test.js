@@ -607,6 +607,7 @@ test('task.delete: a project with milestones, one inbound and one outbound edge 
     {
       op: 'task.create', ref: 'restore_1', name: 'Portal', group: G1, atRisk: false, descoped: false,
       showInTimeline: true, tags: ['web'], link: null, milestones: { START: '2026-02-01', M1: '2026-04-15' },
+      displayOrder: 0,
     },
     { op: 'dependency.add', task: 'restore_1', dependsOn: P3, fromMilestone: null, toMilestone: 'M1' },
     { op: 'dependency.add', task: P2, dependsOn: 'restore_1', fromMilestone: 'M1', toMilestone: null },
@@ -614,6 +615,32 @@ test('task.delete: a project with milestones, one inbound and one outbound edge 
   assert.deepEqual(result.inverse.expected, { [P2]: 6 });
   assert.equal(result.inverse.ops.filter((o) => o.op === 'task.create').length, 1);
   assert.equal(result.inverse.ops.filter((o) => o.op === 'dependency.add').length, 2);
+});
+
+test('task.delete: the undo puts the deliverable back at its old display order, not at the end', () => {
+  const m = payloadToModel(payloadWithChain());
+  const forward = applyOps(m, [{ op: 'task.delete', id: P2 }], { newId: makeNewId(), expected: { [P2]: 5 } });
+  assert.equal(forward.ok, true, JSON.stringify(forward.errors));
+  const back = applyOps(forward.model, forward.inverse.ops, { newId: makeNewId(900), expected: forward.inverse.expected });
+  assert.equal(back.ok, true, JSON.stringify(back.errors));
+  assert.deepEqual([...back.model.projects.values()].map((p) => [p.name, p.displayOrder]).sort((a, b) => a[1] - b[1]),
+    [['Portal', 0], ['Billing', 1], ['Gateway', 2]]);
+  const updated = back.resolved.projects.insert.find((p) => p.name === 'Billing');
+  assert.equal(updated.displayOrder, 1);
+});
+
+test('task.create: displayOrder is optional, bounded and part of the schema', () => {
+  const created = run([{ op: 'task.create', ref: 't1', name: 'Early', displayOrder: 0 }], {});
+  assert.equal(created.ok, true, JSON.stringify(created.errors));
+  assert.equal(created.resolved.projects.insert[0].displayOrder, 0);
+  const last = run([{ op: 'task.create', ref: 't1', name: 'Late' }], {});
+  assert.equal(last.resolved.projects.insert[0].displayOrder, 2);
+  for (const bad of [-1, 1.5, '3', 2000000001]) {
+    assert.ok(validateOps({ ops: [{ op: 'task.create', name: 'X', displayOrder: bad }] }).length > 0, String(bad));
+  }
+  assert.deepEqual(validateOps({ ops: [{ op: 'task.create', name: 'X', displayOrder: 2000000000 }] }), []);
+  const branch = OPS_JSON_SCHEMA.properties.ops.items.oneOf.find((b) => b.properties.op.const === 'task.create');
+  assert.deepEqual(branch.properties.displayOrder, { type: 'integer', minimum: 0, maximum: 2000000000 });
 });
 
 test('task.delete: two deletes number their restore refs in forward order and undo in reverse order', () => {

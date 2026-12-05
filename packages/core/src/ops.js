@@ -33,6 +33,7 @@ export const LIMITS = Object.freeze({
     TAGS_MAX: 50,
     LINK_MAX: 2048,
     OPS_MAX: 500,
+    DISPLAY_ORDER_MAX: 2000000000,
     YEAR_MIN: 2000,
     YEAR_MAX: 2100,
 });
@@ -70,7 +71,7 @@ export const WARNING_CODES = Object.freeze({
  * Field kinds. Each op below lists its required and optional fields by kind; validateOps and OPS_JSON_SCHEMA are both
  * generated from this one table so the two cannot drift.
  * - id: a UUID. ref: a REF_PATTERN name. reference: a UUID or a ref. group: a reference or null (never '').
- * - index: a non-negative integer. key: a non-empty string. keyOrNull and link: that or null. date: ISO text or null.
+ * - index: a non-negative integer. order: an integer 0..LIMITS.DISPLAY_ORDER_MAX. key: a non-empty string. keyOrNull and link: that or null. date: ISO text or null.
  * - tags: an array of strings. milestones: an object of key to ISO text or null. patch: a task.update patch.
  */
 const PATCH_FIELDS = Object.freeze({
@@ -95,6 +96,9 @@ const OP_SPECS = Object.freeze({
         optional: {
             ref: 'ref', group: 'group', atRisk: 'boolean', descoped: 'boolean', showInTimeline: 'boolean',
             tags: 'tags', link: 'link', milestones: 'milestones',
+            // Position among the deliverables (smaller first). Omitted, the new deliverable goes last. The undo of a
+            // task.delete sets it so the restored deliverable returns to its old place.
+            displayOrder: 'order',
         },
     },
     'task.update': { required: { id: 'id', patch: 'patch' }, optional: {} },
@@ -151,6 +155,10 @@ function kindProblem(kind, value) {
             return value === '' ? 'must be an id, a ref or null, never an empty string' : 'must be an id, a ref or null';
         case 'index':
             return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? null : 'must be a non-negative integer';
+        case 'order':
+            return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= LIMITS.DISPLAY_ORDER_MAX
+                ? null
+                : 'must be an integer from 0 to ' + LIMITS.DISPLAY_ORDER_MAX;
         case 'key':
             return typeof value === 'string' && value !== '' ? null : 'must be a non-empty string';
         case 'keyOrNull':
@@ -302,6 +310,7 @@ function kindSchema(kind) {
         case 'reference': return { type: 'string', pattern: '(' + uuid + ')|(' + ref + ')' };
         case 'group': return { type: ['string', 'null'], pattern: '(' + uuid + ')|(' + ref + ')' };
         case 'index': return { type: 'integer', minimum: 0 };
+        case 'order': return { type: 'integer', minimum: 0, maximum: LIMITS.DISPLAY_ORDER_MAX };
         case 'key': return { type: 'string', minLength: 1 };
         case 'keyOrNull': return { type: ['string', 'null'], minLength: 1 };
         case 'link': return { type: ['string', 'null'] };

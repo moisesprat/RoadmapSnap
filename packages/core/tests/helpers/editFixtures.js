@@ -90,7 +90,8 @@ export function payloadWithGroups() {
 }
 
 /**
- * Comparable form of a model for undo tests: ignores ids, versions and displayOrder, and treats a null milestone like
+ * Comparable form of a model for undo tests: ignores ids and versions but keeps displayOrder (an undone delete must
+ * return the deliverable to its old place), and treats a null milestone like
  * an absent one (both mean no planned date). Deliverables are keyed by name.
  */
 export function normalized(model) {
@@ -105,6 +106,7 @@ export function normalized(model) {
       showInTimeline: p.showInTimeline,
       tags: [...p.tags],
       link: p.link,
+      displayOrder: p.displayOrder,
       milestones: Object.fromEntries(Object.entries(p.milestones).filter(([, v]) => v != null).sort()),
     }))
     .sort((a, b) => (a.name < b.name ? -1 : 1));

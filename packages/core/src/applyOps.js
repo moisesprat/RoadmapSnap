@@ -394,7 +394,11 @@ function opTaskCreate(ctx, op, index) {
 
     const id = nextId(ctx);
     let displayOrder = 0;
-    for (const row of ctx.projects.values()) displayOrder = Math.max(displayOrder, row.displayOrder + 1);
+    if (typeof op.displayOrder === 'number') {
+        displayOrder = op.displayOrder;
+    } else {
+        for (const row of ctx.projects.values()) displayOrder = Math.max(displayOrder, row.displayOrder + 1);
+    }
     /** @type {Record<string, string | null>} */
     let milestones = {};
     for (const key of ctx.workflowKeys) {
@@ -521,7 +525,7 @@ function opTaskDelete(ctx, op, index) {
         inverse.push({
             op: 'task.create', ref: restoreRef, name: base.name, group: base.groupId, atRisk: base.atRisk,
             descoped: base.descoped, showInTimeline: base.showInTimeline, tags: [...base.tags], link: base.link,
-            milestones: dated,
+            milestones: dated, displayOrder: base.displayOrder,
         });
         for (const edge of inbound) {
             inverse.push({ op: 'dependency.add', task: restoreRef, dependsOn: edge.dependsOnId, fromMilestone: edge.fromMilestone, toMilestone: edge.toMilestone });
