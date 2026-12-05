@@ -93,7 +93,7 @@ describe('AllDeliverablesDialog', () => {
 
   it('filters by case-insensitive name substring and keeps the title count at the total', () => {
     renderDialog()
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search deliverables' }), { target: { value: 'PORT' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search deliverables' }), { target: { value: 'PORTAL' } })
     const rows = within(dialog()).getAllByRole('listitem')
     expect(rows).toHaveLength(1)
     expect(within(rows[0]).getByText('Billing Portal')).toBeInTheDocument()
@@ -198,7 +198,7 @@ describe('All deliverables from the header', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'All deliverables' }))
     expect(dialog()).toHaveAttribute('open')
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Edit Legacy Export' }))
-    expect(dialog()).not.toHaveAttribute('open')
+    expect(screen.queryByRole('dialog', { name: /^All deliverables \(/ })).toBeNull()
     const panel = await screen.findByRole('dialog', { name: 'Edit deliverable' })
     expect(within(panel).getByLabelText('Name')).toHaveValue('Legacy Export')
     expect(within(panel).getByLabelText('Show in timeline')).not.toBeChecked()

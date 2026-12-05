@@ -130,6 +130,7 @@ function Page() {
         onWorkspaceChange={() => {}}
         onAddDeliverable={() => setAdding(true)}
         onAddGroup={() => setGroupsOpen(true)}
+        onShowAll={() => {}}
       />
       <GroupsDialog open={groupsOpen} payload={data} workspaceId={WORKSPACE_ID} onClose={() => setGroupsOpen(false)} />
       <DeliverablePanel
