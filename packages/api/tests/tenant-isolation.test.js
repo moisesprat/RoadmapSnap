@@ -248,9 +248,21 @@ const SHAPES = {
     url: '/api/v1/imports/lite/preview',
     body: { filename: 'config.js', source: LITE_SOURCE },
   }),
+  'POST /api/v1/imports/lite': () => ({
+    url: '/api/v1/imports/lite',
+    body: { name: 'x', filename: 'config.js', source: LITE_SOURCE },
+  }),
 };
 
 const MATRIX = {
+  'POST /api/v1/imports/lite': async () => {
+    // An import only ever creates a workspace in the caller's own org; naming org B is refused before the handler runs.
+    const res = await call(fx.alice, 'POST', '/api/v1/imports/lite', {
+      headers: { 'x-org-id': fx.orgB.id },
+      body: { name: 'x', filename: 'config.js', source: LITE_SOURCE },
+    });
+    assertNotAMember(res, 'POST /imports/lite with x-org-id B');
+  },
   'POST /api/v1/imports/lite/preview': async () => {
     // Alice names org B: the context step refuses before the handler reads the upload.
     const res = await call(fx.alice, 'POST', '/api/v1/imports/lite/preview', {
