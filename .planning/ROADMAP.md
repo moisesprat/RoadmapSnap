@@ -128,7 +128,7 @@ Plans:
   4. A viewer sees a read-only UI, and the API rejects the viewer's writes
   5. A user can upload a Lite `config.js` and see a preview with a validation report without the file ever being executed, and on confirm gets a new roadmap that renders identically to Lite for that config
 
-**Plans**: 18/19 plans executed
+**Plans**: 19/19 plans executed
 
 Plans:
 **Wave 1**
@@ -166,7 +166,7 @@ Plans:
 - [x] 03-18-PLAN.md — Import dialog: report, Lite-identical preview, create workspace
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 03-19-PLAN.md — Parity: import previews vs Lite (frozen today), viewer and editor matrix, real drag and panel checks
+- [x] 03-19-PLAN.md — Parity: import previews vs Lite (frozen today), viewer and editor matrix, real drag and panel checks
 
 **Research flag**: Moderate. The ops vocabulary is the central design artifact (it must be fixed before Phase 5 prompt work), plus the revision-based concurrency design and the duplicate task-name policy. Import is standard once the `acorn` literal-only approach is fixed; check the `config_*.js` samples for non-literal syntax. Decide where `WORKFLOW`, `ENTITY_LABELS`, `DASHBOARD_TEXT`, `NON_FILTERABLE_GROUPS` and group order live in the SaaS schema (V7/V9/V12 are the reference mapping).
 **Notes**: Decisions already made: groups become a first-class table, and cycles are rejected at milestone granularity. Import must never use `eval`, `vm` or `new Function` (the repo's `generate-config-seed.mjs` uses `new Function` and must not be copied), and a malicious-fixture test is required.
@@ -247,7 +247,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 |-------|----------------|--------|-----------|
 | 1. Tenant & Security Foundation | 10/10 | Complete    | 2026-11-21 |
 | 2. Shared Core & Lite-Identical View | 18/18 | Complete    | 2026-11-27 |
-| 3. Change Engine, Manual Editing & Lite Import | 18/19 | In Progress | - |
+| 3. Change Engine, Manual Editing & Lite Import | 19/19 | In Progress | - |
 | 4. Signup, Organizations & Invites | 0/TBD | Not started | - |
 | 5. AI Usage Limits & Natural-Language Edits | 0/TBD | Not started | - |
 | 6. AI Roadmap Generation & Guided Onboarding | 0/TBD | Not started | - |
