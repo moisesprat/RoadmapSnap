@@ -326,6 +326,61 @@ describe('UndoToast replacement (D-12: last change only)', () => {
   })
 })
 
+describe('UndoToast refused undo while the toast is replaced or dismissed (WR-05)', () => {
+  // The first change-set POST (the undo) stays pending until `settle` is called.
+  function stubPendingUndo(status: number, body: unknown) {
+    let settle: () => void = () => {}
+    const pending = new Promise<void>((resolve) => {
+      settle = resolve
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: unknown, init?: RequestInit) => {
+        if (String(url).endsWith('/changesets') && init?.method === 'POST') {
+          await pending
+          return answer(status, body)
+        }
+        return answer(200, payload)
+      }),
+    )
+    return settle
+  }
+  const CONFLICT = { message: 'Version mismatch', code: 'CONFLICT' }
+
+  it('shows the error toast when the toast was replaced while the undo was in flight', async () => {
+    const settle = stubPendingUndo(409, CONFLICT)
+    renderDriver()
+    showFirst()
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Undoing…' })).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: 'show second' }))
+    expect(screen.getByRole('status')).toHaveTextContent('Saved Billing.')
+
+    await act(async () => {
+      settle()
+    })
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Could not undo. Someone else changed Customer Portal.')
+  })
+
+  it('shows the error toast when the toast was dismissed while the undo was in flight', async () => {
+    const settle = stubPendingUndo(500, { message: 'Boom' })
+    renderDriver()
+    showFirst()
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Undoing…' })).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss message' }))
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+
+    await act(async () => {
+      settle()
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not undo. Try again.')
+  })
+})
+
 describe('UndoToast keyboard path', () => {
   it('Ctrl+Z presses Undo when focus is not in a text field, and a repeat sends nothing more', async () => {
     const fetchMock = stubApi(() => ({ status: 200, body: UNDONE }))

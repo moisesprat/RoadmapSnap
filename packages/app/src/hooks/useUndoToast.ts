@@ -3,7 +3,7 @@
 // Undo posts that inverse through useChangeSet, the same endpoint, role check and version check as any edit (T-03-26),
 // and never builds ops or ids of its own. Without a provider the hook is a no-op, so a surface that renders on its own
 // (a test, a story) needs no setup.
-import { createContext, useCallback, useContext, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../api/client'
 import type { ChangeSetBody } from '../api/client'
@@ -72,22 +72,33 @@ export type UndoPhase = 'idle' | 'undoing' | 'undone'
  * The Undo button's behavior for one toast. It sends the inverse once: after the first press the phase is no longer
  * idle, so a second press, a Ctrl+Z repeat or a double click cannot send it again (EDIT-06). A conflict refuses the
  * undo and writes nothing; the toast becomes an error toast that stays until dismissed.
+ *
+ * The outcome is handled here from the mutateAsync promise, which settles even when this toast has been replaced or
+ * dismissed while the undo was in flight (the per-mutate callbacks of TanStack Query do not run once the component that
+ * called mutate has unmounted). A failed undo therefore always reaches the error toast, which lives in the provider.
  */
 export function useToastUndo(toast: UndoToastState) {
-  const { mutate } = useChangeSet(toast.workspaceId)
+  const { mutateAsync } = useChangeSet(toast.workspaceId)
   const queryClient = useQueryClient()
   const { showError } = useUndoToast()
   const [phase, setPhase] = useState<UndoPhase>('idle')
   const sentRef = useRef(false)
+  const mountedRef = useRef(true)
   const { inverse, name, workspaceId } = toast
 
-  const undo = useCallback(() => {
-    if (sentRef.current || inverse === null) return
-    sentRef.current = true
-    setPhase('undoing')
-    mutate(inverse, {
-      onSuccess: () => setPhase('undone'),
-      onError: (error) => {
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  const run = useCallback(
+    async (body: ChangeSetBody) => {
+      try {
+        await mutateAsync(body)
+        if (mountedRef.current) setPhase('undone')
+      } catch (error) {
         if (error instanceof ApiError && error.status === 409 && error.code === 'CONFLICT') {
           showError({
             message: `Could not undo. Someone else changed ${name}. Refresh to see their version.`,
@@ -98,9 +109,17 @@ export function useToastUndo(toast: UndoToastState) {
         } else {
           showError({ message: 'Could not undo. Try again.' })
         }
-      },
-    })
-  }, [inverse, mutate, name, queryClient, showError, workspaceId])
+      }
+    },
+    [mutateAsync, name, queryClient, showError, workspaceId],
+  )
+
+  const undo = useCallback(() => {
+    if (sentRef.current || inverse === null) return
+    sentRef.current = true
+    setPhase('undoing')
+    void run(inverse)
+  }, [inverse, run])
 
   return { phase, canUndo: phase === 'idle' && inverse !== null, undo }
 }
