@@ -42,7 +42,7 @@
 
 ### Import
 
-- [ ] **IMP-01**: A user uploads a Lite `config.js` and sees a preview with a validation report; the file is never executed
+- [x] **IMP-01**: A user uploads a Lite `config.js` and sees a preview with a validation report; the file is never executed
 - [ ] **IMP-02**: On confirm, the import creates a new roadmap that renders identically to Lite for that config
 
 ### Accounts & Orgs
@@ -152,7 +152,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | EDIT-06 | Phase 3 | Complete |
 | EDIT-07 | Phase 3 | Complete |
 | EDIT-08 | Phase 3 | Pending |
-| IMP-01 | Phase 3 | Pending |
+| IMP-01 | Phase 3 | Complete |
 | IMP-02 | Phase 3 | Pending |
 | ORG-01 | Phase 4 | Pending |
 | ORG-02 | Phase 6 | Pending |

@@ -128,7 +128,7 @@ Plans:
   4. A viewer sees a read-only UI, and the API rejects the viewer's writes
   5. A user can upload a Lite `config.js` and see a preview with a validation report without the file ever being executed, and on confirm gets a new roadmap that renders identically to Lite for that config
 
-**Plans**: 17/19 plans executed
+**Plans**: 18/19 plans executed
 
 Plans:
 **Wave 1**
@@ -163,7 +163,7 @@ Plans:
 - [x] 03-17-PLAN.md — Milestone drag with live tooltip, optimistic drop, rollback and undo
 
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 03-18-PLAN.md — Import dialog: report, Lite-identical preview, create workspace
+- [x] 03-18-PLAN.md — Import dialog: report, Lite-identical preview, create workspace
 
 **Wave 9** *(blocked on Wave 8 completion)*
 - [ ] 03-19-PLAN.md — Parity: import previews vs Lite (frozen today), viewer and editor matrix, real drag and panel checks
@@ -247,7 +247,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 |-------|----------------|--------|-----------|
 | 1. Tenant & Security Foundation | 10/10 | Complete    | 2026-11-21 |
 | 2. Shared Core & Lite-Identical View | 18/18 | Complete    | 2026-11-27 |
-| 3. Change Engine, Manual Editing & Lite Import | 17/19 | In Progress | - |
+| 3. Change Engine, Manual Editing & Lite Import | 18/19 | In Progress | - |
 | 4. Signup, Organizations & Invites | 0/TBD | Not started | - |
 | 5. AI Usage Limits & Natural-Language Edits | 0/TBD | Not started | - |
 | 6. AI Roadmap Generation & Guided Onboarding | 0/TBD | Not started | - |
