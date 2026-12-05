@@ -53,6 +53,7 @@ function renderHeader(props: Partial<React.ComponentProps<typeof SaasHeader>> = 
           workspaceId={WORKSPACE_ID}
           onWorkspaceChange={() => {}}
           onAddDeliverable={() => {}}
+          onAddGroup={() => {}}
           {...props}
         />
       </QueryClientProvider>

@@ -14,6 +14,7 @@ import {
 import type { Notice } from '../components/layout/PageStates'
 import SaasHeader from '../components/layout/SaasHeader'
 import DeliverablePanel from '../components/edit/DeliverablePanel'
+import GroupsDialog from '../components/edit/GroupsDialog'
 import { UndoToastProvider } from '../components/edit/UndoToast'
 import { useRole } from '../hooks/useRole'
 import { useTheme } from '../hooks/useTheme'
@@ -59,6 +60,8 @@ function DashboardPageContent() {
   const [editingId, setEditingId] = useState<string | null>(null)
   // The header's Add deliverable opens the same panel in add mode.
   const [adding, setAdding] = useState(false)
+  // The header's Add group opens the Groups dialog, where groups are also renamed, moved and deleted (D-05).
+  const [groupsOpen, setGroupsOpen] = useState(false)
 
   const today = formatDDMMYYYY(new Date())
   const config = useMemo(() => (projectsData ? apiToRoadmap(projectsData, { today }) : null), [projectsData, today])
@@ -68,6 +71,7 @@ function DashboardPageContent() {
     setExportFailed(false)
     setEditingId(null)
     setAdding(false)
+    setGroupsOpen(false)
   }
 
   const header = (
@@ -77,6 +81,7 @@ function DashboardPageContent() {
       workspaceId={workspaceId}
       onWorkspaceChange={selectWorkspace}
       onAddDeliverable={() => setAdding(true)}
+      onAddGroup={() => setGroupsOpen(true)}
     />
   )
 
@@ -181,6 +186,14 @@ function DashboardPageContent() {
             setEditingId(null)
             setAdding(false)
           }}
+        />
+      )}
+      {editing && workspaceId && (
+        <GroupsDialog
+          open={groupsOpen}
+          payload={projectsData}
+          workspaceId={workspaceId}
+          onClose={() => setGroupsOpen(false)}
         />
       )}
     </>

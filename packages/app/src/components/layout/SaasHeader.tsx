@@ -1,15 +1,15 @@
 // The thin SaaS header above the Lite area (D-02, D-04, UI-SPEC "Header, left to right"): product name, workspace
-// select, flexible space, then Add deliverable for editors and admins or the View only badge for viewers, and the
-// account menu. It scrolls away with the page on purpose: Lite's .filter-bar pins itself at top: 10px, and a pinned
+// select, flexible space, then Add group and Add deliverable for editors and admins or the View only badge for viewers,
+// and the account menu. It scrolls away with the page on purpose: Lite's .filter-bar pins itself at top: 10px, and a pinned
 // header would cover it or force a different offset, which breaks parity. The header is `relative z-[110]`: a
 // stacking context above Lite's sticky .filter-bar (z-index 100 in packages/tokens/lite.css), so the account menu
-// dropdown, which is z-50 inside this context, paints over the filter bar. Add deliverable only reports the click;
-// the page opens the side panel, which renders in the top layer (native dialog) and never touches the Lite area's
+// dropdown, which is z-50 inside this context, paints over the filter bar. Add group and Add deliverable only report the
+// click; the page opens the Groups dialog or the side panel, which renders in the top layer (native dialog) and never touches the Lite area's
 // view state. Gating on the role is cosmetic: the API answers 403 to a viewer's write regardless.
 import type { WorkspaceSummary } from '../../api/client'
 import { useRole } from '../../hooks/useRole'
 import ViewOnlyBadge from '../edit/ViewOnlyBadge'
-import { ADD_DELIVERABLE_ID, primaryButton } from './chromeClasses'
+import { ADD_DELIVERABLE_ID, primaryButton, secondaryButton } from './chromeClasses'
 import UserMenu from './UserMenu'
 
 interface SaasHeaderProps {
@@ -20,6 +20,8 @@ interface SaasHeaderProps {
   onWorkspaceChange: (id: string) => void
   /** Editors' Add deliverable: the page opens the side panel in add mode. */
   onAddDeliverable: () => void
+  /** Editors' Add group: the page opens the Groups dialog with its name field focused. */
+  onAddGroup: () => void
 }
 
 export default function SaasHeader({
@@ -28,6 +30,7 @@ export default function SaasHeader({
   workspaceId,
   onWorkspaceChange,
   onAddDeliverable,
+  onAddGroup,
 }: SaasHeaderProps) {
   const { can } = useRole()
   const noWorkspaces = !workspacesLoading && workspaces.length === 0
@@ -61,15 +64,20 @@ export default function SaasHeader({
         </select>
         <div className="flex-1" />
         {can('editor') ? (
-          <button
-            id={ADD_DELIVERABLE_ID}
-            type="button"
-            className={primaryButton}
-            disabled={!hasWorkspace}
-            onClick={onAddDeliverable}
-          >
-            Add deliverable
-          </button>
+          <>
+            <button type="button" className={secondaryButton} disabled={!hasWorkspace} onClick={onAddGroup}>
+              Add group
+            </button>
+            <button
+              id={ADD_DELIVERABLE_ID}
+              type="button"
+              className={primaryButton}
+              disabled={!hasWorkspace}
+              onClick={onAddDeliverable}
+            >
+              Add deliverable
+            </button>
+          </>
         ) : (
           <ViewOnlyBadge />
         )}
