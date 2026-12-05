@@ -86,6 +86,8 @@ async function authPlugin(fastify, opts = {}) {
   await fastify.register(workspacesRoutes, { prefix: '/api/v1' });
   const changesetsRoutes = (await import('../routes/changesets.js')).default;
   await fastify.register(changesetsRoutes, { prefix: '/api/v1' });
+  const importsRoutes = (await import('../routes/imports.js')).default;
+  await fastify.register(importsRoutes, { prefix: '/api/v1' });
 
   // Code-only test seam (see build()): registered here so its routes inherit the tenant hooks.
   if (typeof opts.extraRoutes === 'function') await fastify.register(opts.extraRoutes);

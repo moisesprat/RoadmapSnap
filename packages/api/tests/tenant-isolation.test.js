@@ -31,6 +31,9 @@ import {
   closePools,
 } from './helpers/db.js';
 
+// A tiny Lite config: the import routes only ever parse text, so the body needs no real workspace.
+const LITE_SOURCE = 'const CONFIG = { TIMELINE: { START_MONTH: "01/2026", END_MONTH: "12/2026" }, WORKFLOW: [], DELIVERABLES: [] };';
+
 let app;
 const fx = {};
 const strangerSub = uniq('stranger');
@@ -241,9 +244,21 @@ const SHAPES = {
     url: `/api/v1/workspaces/${fx.wsB.id}/changesets`,
     body: { ops: [{ op: 'milestone.set', task: fx.B1.id, key: 'START', date: '2026-06-01' }], expected: { [fx.B1.id]: 1 } },
   }),
+  'POST /api/v1/imports/lite/preview': () => ({
+    url: '/api/v1/imports/lite/preview',
+    body: { filename: 'config.js', source: LITE_SOURCE },
+  }),
 };
 
 const MATRIX = {
+  'POST /api/v1/imports/lite/preview': async () => {
+    // Alice names org B: the context step refuses before the handler reads the upload.
+    const res = await call(fx.alice, 'POST', '/api/v1/imports/lite/preview', {
+      headers: { 'x-org-id': fx.orgB.id },
+      body: { filename: 'config.js', source: LITE_SOURCE },
+    });
+    assertNotAMember(res, 'POST /imports/lite/preview with x-org-id B');
+  },
   'GET /auth/me': async () => {
     const res = await call(fx.alice, 'GET', '/auth/me', { headers: { 'x-org-id': fx.orgB.id } });
     assertNotAMember(res, 'GET /auth/me with x-org-id B');
