@@ -58,6 +58,12 @@ V15 removes the legacy group storage (D-15): `ALTER TABLE projects DROP COLUMN g
 `projects.group_id` and group order is `groups.position`. The cleanup runs with user triggers off,
 so it adds no `audit_events` rows. Nothing is lost: V14 already copied every name into `groups`.
 
+The drop is irreversible, so V15 starts with a guard that aborts (and rolls back) instead of dropping when
+the V14 backfill cannot be trusted: the running role must be a superuser or have `BYPASSRLS` (under
+FORCE RLS a plain owner reads zero rows, so V14 would have backfilled nothing), and no project may still
+have a `group_name` without a `group_id`. V15 had not reached `main` when the guard was added; a database
+that already applied V15 skips the file, so the guard only protects databases that have not run it yet.
+
 ## Demo data: `npm run seed:dev`
 
 ```bash
