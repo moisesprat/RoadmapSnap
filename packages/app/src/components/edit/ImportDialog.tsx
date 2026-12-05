@@ -6,10 +6,11 @@
 // Confirming only ever creates a new workspace, so nothing existing changes and there is no undo toast. The dialog body
 // mounts only while open, so closing it drops the parse.
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { ChangeEvent, MouseEvent } from 'react'
+import type { ChangeEvent, DragEvent, MouseEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiToRoadmap } from '@roadmapsnap/core'
 import type { ThemeName } from '@roadmapsnap/core'
+import { ApiError } from '../../api/client'
 import type { LiteImportEntry, LiteImportPreview, LiteImportReport, WorkspaceSummary } from '../../api/client'
 import { useApi } from '../../hooks/useApi'
 import { dialogShell, fieldInput, fieldLabel, iconButton, primaryButton, secondaryButton } from '../layout/chromeClasses'
@@ -27,8 +28,15 @@ export interface ImportDialogProps {
   onImported: (workspace: WorkspaceSummary) => void
 }
 
+// The upload limit the API enforces (512 KiB); the dialog checks the size before it reads the file.
+const MAX_FILE_BYTES = 512 * 1024
+const READ_FAILED = 'Could not read the file. Try again.'
+const CREATE_FAILED = 'Could not create the workspace. Try again.'
+// The reading skeleton: LoadingSkeleton's three blocks at reduced height.
+const READING_BLOCK_HEIGHTS = [24, 96, 128]
+
 type Step =
-  | { kind: 'choose' }
+  | { kind: 'choose'; error: string | null }
   | { kind: 'reading'; fileName: string }
   | { kind: 'review'; fileName: string; source: string; result: LiteImportPreview }
 
@@ -84,11 +92,30 @@ export default function ImportDialog({ open, today, theme, onThemeChange, onClos
   )
 }
 
+/** The text for a refused preview: the API's own words for a file it refuses (413, 422), else the read failure. */
+function previewFailure(error: unknown): string {
+  return error instanceof ApiError && (error.status === 413 || error.status === 422) && error.message ? error.message : READ_FAILED
+}
+
+/** The text for a failed create: a 422 IMPORT_INVALID carries the reason (the 500-change cap says so), else the generic line. */
+function createFailure(error: unknown): string {
+  return error instanceof ApiError && error.code === 'IMPORT_INVALID' && error.message ? error.message : CREATE_FAILED
+}
+
 function ImportFlow({ today, theme, onThemeChange, onClose, onImported, titleId, lockedRef }: ImportFlowProps) {
   const api = useApi()
   const queryClient = useQueryClient()
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const [step, setStep] = useState<Step>({ kind: 'choose' })
+  const [step, setStep] = useState<Step>({ kind: 'choose', error: null })
+  const [dragging, setDragging] = useState(false)
+  // False once the dialog closes: a read or request that finishes after that must not start anything.
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
   const preview = useMutation({ mutationFn: (body: { filename: string; source: string }) => api.previewLiteImport(body) })
   // The create and the workspace-list refetch are one mutation, so the button stays busy until the new workspace can be selected.
   const create = useMutation({
@@ -101,12 +128,37 @@ function ImportFlow({ today, theme, onThemeChange, onClose, onImported, titleId,
   lockedRef.current = create.isPending
 
   async function handleFile(file: File) {
+    if (!/\.js$/i.test(file.name)) {
+      setStep({ kind: 'choose', error: 'Choose a .js file.' })
+      return
+    }
+    if (file.size > MAX_FILE_BYTES) {
+      setStep({ kind: 'choose', error: 'This file is larger than 512 KB. Choose a smaller file.' })
+      return
+    }
     setStep({ kind: 'reading', fileName: file.name })
-    const source = await file.text()
+    let source: string
+    try {
+      source = await file.text()
+    } catch {
+      if (alive.current) setStep({ kind: 'choose', error: READ_FAILED })
+      return
+    }
+    if (!alive.current) return
     preview.mutate(
       { filename: file.name, source },
-      { onSuccess: (result) => setStep({ kind: 'review', fileName: file.name, source, result }) },
+      {
+        onSuccess: (result) => setStep({ kind: 'review', fileName: file.name, source, result }),
+        onError: (error) => setStep({ kind: 'choose', error: previewFailure(error) }),
+      },
     )
+  }
+
+  function handleDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    setDragging(false)
+    const file = event.dataTransfer?.files?.[0]
+    if (file) void handleFile(file)
   }
 
   function handleChange(event: ChangeEvent<HTMLInputElement>) {
@@ -135,17 +187,40 @@ function ImportFlow({ today, theme, onThemeChange, onClose, onImported, titleId,
               Choose the config.js you use with RoadmapSnap Lite. The file is read as data and never run. Importing creates a new
               workspace and does not change this one.
             </p>
-            <div>
+            <div
+              onDragOver={(event) => {
+                event.preventDefault()
+                setDragging(true)
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={handleDrop}
+              // The drag highlight is text-dark, never the accent (UI-SPEC).
+              className={`flex flex-col items-center gap-2 rounded-lg border border-dashed p-8 text-center ${dragging ? 'border-text-dark' : 'border-border'}`}
+            >
+              <p className="text-14 font-400 text-text-dark">Drop config.js here or</p>
               <input ref={fileInputRef} type="file" accept=".js" className="sr-only" tabIndex={-1} onChange={handleChange} />
               <button type="button" className={secondaryButton} onClick={() => fileInputRef.current?.click()}>
                 Choose file
               </button>
+              <p className="text-12 font-400 text-text-light">Accepts .js up to 512 KB.</p>
             </div>
+            {step.error && (
+              <p role="alert" className="text-14 font-400 text-danger-text">
+                {step.error}
+              </p>
+            )}
           </>
         )}
         {step.kind === 'reading' && (
-          <div aria-busy="true">
+          <div aria-busy="true" className="flex flex-col gap-4">
             <p className="text-14 font-400 text-text-dark">Reading {step.fileName}…</p>
+            {READING_BLOCK_HEIGHTS.map((height) => (
+              <div
+                key={height}
+                className="saas-skeleton-block rounded-md bg-bg-secondary motion-safe:animate-[pulse_1.5s_ease-in-out_infinite]"
+                style={{ height }}
+              />
+            ))}
           </div>
         )}
         {step.kind === 'review' && (
@@ -158,7 +233,11 @@ function ImportFlow({ today, theme, onThemeChange, onClose, onImported, titleId,
             theme={theme}
             onThemeChange={onThemeChange}
             pending={create.isPending}
-            onChooseAnother={() => setStep({ kind: 'choose' })}
+            error={create.isError ? createFailure(create.error) : null}
+            onChooseAnother={() => {
+              create.reset()
+              setStep({ kind: 'choose', error: null })
+            }}
             onCreate={(name) =>
               create.mutate({ name, filename: step.fileName, source: step.source }, { onSuccess: ({ workspace }) => onImported(workspace) })
             }
@@ -177,6 +256,8 @@ interface ReviewStepProps {
   theme: ThemeName
   onThemeChange: (theme: ThemeName) => void
   pending: boolean
+  /** The create failure to show above the footer; the review step and its parse stay. */
+  error: string | null
   onChooseAnother: () => void
   onCreate: (name: string) => void
 }
@@ -236,7 +317,7 @@ function ReportList({ kind, entries }: { kind: 'error' | 'warning'; entries: Lit
   )
 }
 
-function ReviewStep({ result, today, theme, onThemeChange, pending, onChooseAnother, onCreate }: ReviewStepProps) {
+function ReviewStep({ result, today, theme, onThemeChange, pending, error, onChooseAnother, onCreate }: ReviewStepProps) {
   const nameId = useId()
   const nameErrorId = useId()
   const [name, setName] = useState(result.suggestedName)
@@ -287,6 +368,11 @@ function ReviewStep({ result, today, theme, onThemeChange, pending, onChooseAnot
             </div>
           </div>
         )
+      )}
+      {error && (
+        <p role="alert" className="text-14 font-400 text-danger-text">
+          {error}
+        </p>
       )}
       <div className="flex justify-end gap-2">
         <button type="button" className={secondaryButton} disabled={pending} onClick={onChooseAnother}>
