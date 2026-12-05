@@ -36,9 +36,10 @@ export interface MilestoneDragOptions {
   months: Month[]
   /**
    * Called once on release after a drag. Return false when nothing was started (no change, a save already running):
-   * the marker then returns to where it was.
+   * the marker then returns to where it was. `revert` puts it back later, for a save that fails; a save that works needs
+   * no call, because the refreshed roadmap re-renders the marker where the new date is.
    */
-  onCommit: (change: MilestoneChange) => boolean | void
+  onCommit: (change: MilestoneChange, handle: { revert: () => void }) => boolean | void
   /** Called on a press that did not become a drag. */
   onClickOpen: (target: MarkerTarget) => void
   /** The tooltip shown while dragging (a DragTooltip's handle). Without one the drag has no tooltip. */
@@ -204,7 +205,10 @@ export function useMilestoneDrag(options: MilestoneDragOptions) {
         return
       }
       place(current.lite)
-      const accepted = latest.current.onCommit({ name: target.name, key: target.key, date: current.iso })
+      const accepted = latest.current.onCommit(
+        { name: target.name, key: target.key, date: current.iso },
+        { revert: () => (marker.style.left = originalLeft) },
+      )
       if (accepted === false) marker.style.left = originalLeft
     }
 

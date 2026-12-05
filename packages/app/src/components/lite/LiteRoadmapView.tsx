@@ -40,7 +40,7 @@ export interface LiteRoadmapViewProps {
   editing?: {
     onEditDeliverable: (name: string) => void
     /** D-06: a marker was dragged to a new day. Return false when nothing was saved; the marker then snaps back. */
-    onMoveMilestone?: (change: MilestoneChange) => boolean | void
+    onMoveMilestone?: (change: MilestoneChange, handle: { revert: () => void }) => boolean | void
     /** A press on a marker that did not become a drag: open the panel on that milestone's date. */
     onOpenAtMilestone?: (target: MarkerTarget) => void
   }

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useAuth0 } from '@auth0/auth0-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { apiToRoadmap, formatDDMMYYYY, formatDateDisplay, isoToLite } from '@roadmapsnap/core'
 import { ApiError } from '../api/client'
 import { LiteRoadmapView } from '../components/lite/LiteRoadmapView'
@@ -17,7 +18,7 @@ import AllDeliverablesDialog from '../components/edit/AllDeliverablesDialog'
 import DeliverablePanel from '../components/edit/DeliverablePanel'
 import GroupsDialog from '../components/edit/GroupsDialog'
 import { UndoToastProvider } from '../components/edit/UndoToast'
-import { useChangeSet } from '../hooks/useChangeSet'
+import { useOptimisticChangeSet } from '../hooks/useChangeSet'
 import { useRole } from '../hooks/useRole'
 import { useTheme } from '../hooks/useTheme'
 import { useUndoToast } from '../hooks/useUndoToast'
@@ -70,7 +71,8 @@ function DashboardPageContent() {
   // Set when the panel was opened from a marker press: the milestone whose date input takes focus.
   const [focusKey, setFocusKey] = useState<string | undefined>(undefined)
   const undoToast = useUndoToast()
-  const moveMilestone = useChangeSet(workspaceId ?? '')
+  const moveMilestone = useOptimisticChangeSet(workspaceId ?? '')
+  const queryClient = useQueryClient()
 
   const today = formatDDMMYYYY(new Date())
   const config = useMemo(() => (projectsData ? apiToRoadmap(projectsData, { today }) : null), [projectsData, today])
@@ -172,11 +174,15 @@ function DashboardPageContent() {
             setEditingId(found.id)
           }
         },
-        // D-06: a dragged marker saves one milestone.set with the loaded version. False means nothing was sent (the
-        // date did not change, the deliverable is gone, or the previous move is still saving), so the marker snaps back.
-        onMoveMilestone: ({ name, key, date }: { name: string; key: string; date: string }) => {
+        // D-06: a dragged marker saves one milestone.set with the loaded version, shown at once through the optimistic
+        // cache. False means nothing was sent (the date did not change, the deliverable is gone, or the previous move is
+        // still saving), so the marker snaps back. A failure puts the cache and the marker back and says why.
+        onMoveMilestone: (
+          { name, key, date }: { name: string; key: string; date: string },
+          { revert }: { revert: () => void },
+        ) => {
           const found = projectsData.projects.find((p) => p.name === name)
-          if (!found || !workspaceId || found.milestones[key] === date) return false
+          if (!found || !workspaceId || found.milestones[key] === date || moveMilestone.isPending) return false
           moveMilestone.mutate(
             { ops: [{ op: 'milestone.set', task: found.id, key, date }], expected: { [found.id]: found.version } },
             {
@@ -187,6 +193,19 @@ function DashboardPageContent() {
                   workspaceId,
                   inverse: result.inverse,
                 }),
+              onError: (error) => {
+                revert()
+                if (error instanceof ApiError && error.status === 409 && error.code === 'CONFLICT') {
+                  undoToast.showError({
+                    message: `Someone else changed ${name}. Refresh to see their version.`,
+                    onRefresh: () => {
+                      void queryClient.invalidateQueries({ queryKey: ['workspace', workspaceId, 'projects'] })
+                    },
+                  })
+                } else {
+                  undoToast.showError({ message: 'Could not move the milestone. Try again.' })
+                }
+              },
             },
           )
           return true

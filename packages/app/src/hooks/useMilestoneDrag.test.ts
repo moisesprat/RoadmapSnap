@@ -3,7 +3,7 @@
 // (x 260, 740px wide) and pointer events are MouseEvents carrying the pointer event names.
 import { createElement, useRef } from 'react'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { generateMonths, liteToIso, positionToDate } from '@roadmapsnap/core'
@@ -32,6 +32,9 @@ beforeAll(() => {
   installRectMock()
 })
 
+// The second argument of onCommit: a way to put the marker back after a failed save.
+const REVERT = { revert: expect.any(Function) }
+
 const isoAt = (pct: number) => liteToIso(positionToDate(pct, MONTHS))
 
 describe('dateAtPointer', () => {
@@ -53,7 +56,7 @@ describe('dateAtPointer', () => {
 })
 
 interface HarnessProps {
-  onCommit: (change: MilestoneChange) => boolean | void
+  onCommit: (change: MilestoneChange, handle: { revert: () => void }) => boolean | void
   onClickOpen: (target: MarkerTarget) => void
   /** The short of the milestone the date would be earlier than, when it is. */
   previousFor?: (target: MarkerTarget, iso: string) => string | null
@@ -105,7 +108,7 @@ describe('useMilestoneDrag', () => {
     firePointer(document, 'pointerup', { clientX: MARKER_X + 40, clientY: 400 })
     const releasePct = ((MARKER_X + 40 - TRACK.left) / TRACK.width) * 100
     expect(onCommit).toHaveBeenCalledTimes(1)
-    expect(onCommit).toHaveBeenCalledWith({ name: 'Alpha', key: 'A1', date: isoAt(releasePct) })
+    expect(onCommit).toHaveBeenCalledWith({ name: 'Alpha', key: 'A1', date: isoAt(releasePct) }, REVERT)
     expect(onClickOpen).not.toHaveBeenCalled()
   })
 
@@ -127,7 +130,7 @@ describe('useMilestoneDrag', () => {
     firePointer(document, 'pointermove', { clientX: MARKER_X + 10 + 40, clientY: 120 })
     firePointer(document, 'pointerup', { clientX: MARKER_X + 10 + 40, clientY: 120 })
     const anchorPct = ((MARKER_X + 40 - TRACK.left) / TRACK.width) * 100
-    expect(onCommit).toHaveBeenCalledWith({ name: 'Alpha', key: 'A1', date: isoAt(anchorPct) })
+    expect(onCommit).toHaveBeenCalledWith({ name: 'Alpha', key: 'A1', date: isoAt(anchorPct) }, REVERT)
   })
 
   it('moves the grabbed marker to the snapped day while dragging, and leaves the other marker alone', () => {
@@ -147,6 +150,20 @@ describe('useMilestoneDrag', () => {
     firePointer(document, 'pointermove', { clientX: MARKER_X + 60, clientY: 120 })
     firePointer(document, 'pointerup', { clientX: MARKER_X + 60, clientY: 120 })
     expect(onCommit).toHaveBeenCalledTimes(1)
+    expect(marker.style.left).toBe(`${MARKER_LEFT_PCT}%`)
+  })
+
+  it('hands onCommit a revert that puts the marker back where it was, for a save that fails later', () => {
+    let revert: () => void = () => {}
+    const onCommit = vi.fn((_change: MilestoneChange, handle: { revert: () => void }) => {
+      revert = handle.revert
+    })
+    const { marker } = setup({ onCommit })
+    firePointer(marker, 'pointerdown', { clientX: MARKER_X, clientY: 120 })
+    firePointer(document, 'pointermove', { clientX: MARKER_X + 60, clientY: 120 })
+    firePointer(document, 'pointerup', { clientX: MARKER_X + 60, clientY: 120 })
+    expect(marker.style.left).not.toBe(`${MARKER_LEFT_PCT}%`)
+    revert()
     expect(marker.style.left).toBe(`${MARKER_LEFT_PCT}%`)
   })
 
@@ -265,11 +282,11 @@ describe('useMilestoneDrag cancel, clamp and isolation (D-06, D-07)', () => {
     firePointer(marker, 'pointerdown', { clientX: MARKER_X, clientY: 300 })
     firePointer(document, 'pointermove', { clientX: TRACK.left + TRACK.width + 400, clientY: 300 })
     firePointer(document, 'pointerup', { clientX: TRACK.left + TRACK.width + 400, clientY: 300 })
-    expect(onCommit).toHaveBeenLastCalledWith({ name: 'Alpha', key: 'A1', date: '2026-12-31' })
+    expect(onCommit).toHaveBeenLastCalledWith({ name: 'Alpha', key: 'A1', date: '2026-12-31' }, REVERT)
     firePointer(marker, 'pointerdown', { clientX: MARKER_X, clientY: 300 })
     firePointer(document, 'pointermove', { clientX: TRACK.left - 400, clientY: 300 })
     firePointer(document, 'pointerup', { clientX: TRACK.left - 400, clientY: 300 })
-    expect(onCommit).toHaveBeenLastCalledWith({ name: 'Alpha', key: 'A1', date: '2026-01-01' })
+    expect(onCommit).toHaveBeenLastCalledWith({ name: 'Alpha', key: 'A1', date: '2026-01-01' }, REVERT)
   })
 
   it('ignores vertical movement: the same x on any row height gives the same day', () => {
@@ -417,7 +434,7 @@ describe('useOptimisticChangeSet (D-06, UI-SPEC loading: marker drag save)', () 
     t.finishPost(409, { error: 'Conflict', message: 'Changed by someone else', code: 'CONFLICT' })
     await vi.waitFor(() => expect(t.result.current.move.isError).toBe(true))
     expect(t.cached()).toEqual(before)
-    expect((t.result.current.move.error as { status: number; code?: string }).status).toBe(409)
+    expect((t.result.current.move.error as unknown as { status: number }).status).toBe(409)
     expect((t.result.current.move.error as { code?: string }).code).toBe('CONFLICT')
   })
 })
