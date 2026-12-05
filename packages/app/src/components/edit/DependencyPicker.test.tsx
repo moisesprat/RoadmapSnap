@@ -363,3 +363,203 @@ describe('DependencyPicker server loop answer (D-09)', () => {
     expect(message.closest('[role="alert"]')).not.toBeNull()
   })
 })
+
+// ---- Combobox keyboard and ARIA, empty states, Blocks list and overflow (UI-SPEC Dependency picker) --------------------
+
+const comboboxEl = () => screen.getByRole('combobox', { name: 'Search deliverables' })
+const optionNames = () =>
+  within(screen.getByRole('listbox')).getAllByRole('option').map((option) => option.textContent)
+const openCombobox = () => fireEvent.click(screen.getByRole('button', { name: 'Add dependency' }))
+
+describe('DependencyPicker combobox', () => {
+  const lakeside = makeProject({ id: id(104), name: 'Lakeside Pilot' })
+
+  it('filters by case-insensitive substring and never offers the deliverable itself', () => {
+    stubFetch()
+    renderPanel('edit', thisProject, [thisProject, lake, lakeside, billing])
+    openCombobox()
+    fireEvent.change(comboboxEl(), { target: { value: 'LAKE' } })
+    expect(optionNames()).toEqual(['Data Lake', 'Lakeside Pilot'])
+    fireEvent.change(comboboxEl(), { target: { value: 'portal' } })
+    expect(screen.queryByRole('option', { name: 'Customer Portal' })).toBeNull()
+  })
+
+  it('shows at most 8 options and lets the listbox scroll', () => {
+    stubFetch()
+    const many = Array.from({ length: 12 }, (_, n) => makeProject({ id: id(300 + n), name: `Deliverable ${n + 1}` }))
+    renderPanel('edit', thisProject, [thisProject, ...many])
+    openCombobox()
+    expect(optionNames()).toHaveLength(8)
+    const listbox = screen.getByRole('listbox')
+    expect(listbox.className).toContain('max-h-48')
+    expect(listbox.className).toContain('overflow-y-auto')
+  })
+
+  it('exposes the combobox pattern: role, aria-expanded, aria-controls and aria-activedescendant on the first option', () => {
+    stubFetch()
+    renderPanel('edit', thisProject, [thisProject, lake, billing])
+    openCombobox()
+    const combobox = comboboxEl()
+    const listbox = screen.getByRole('listbox')
+    expect(combobox).toHaveAttribute('aria-expanded', 'true')
+    expect(combobox).toHaveAttribute('aria-controls', listbox.id)
+    const first = within(listbox).getAllByRole('option')[0]
+    expect(combobox).toHaveAttribute('aria-activedescendant', first.id)
+    expect(first).toHaveAttribute('aria-selected', 'true')
+    expect(first.className).toContain('bg-accent')
+  })
+
+  it('moves the highlight with ArrowDown and ArrowUp', () => {
+    stubFetch()
+    renderPanel('edit', thisProject, [thisProject, lake, billing, lakeside])
+    openCombobox()
+    const options = () => within(screen.getByRole('listbox')).getAllByRole('option')
+    fireEvent.keyDown(comboboxEl(), { key: 'ArrowDown' })
+    expect(comboboxEl()).toHaveAttribute('aria-activedescendant', options()[1].id)
+    fireEvent.keyDown(comboboxEl(), { key: 'ArrowDown' })
+    expect(comboboxEl()).toHaveAttribute('aria-activedescendant', options()[2].id)
+    fireEvent.keyDown(comboboxEl(), { key: 'ArrowUp' })
+    expect(comboboxEl()).toHaveAttribute('aria-activedescendant', options()[1].id)
+  })
+
+  it('picks the highlighted option with Enter without submitting the panel, and keeps focus in the combobox', () => {
+    const fetchMock = stubFetch()
+    renderPanel('edit', thisProject, [thisProject, lake, billing])
+    openCombobox()
+    fireEvent.keyDown(comboboxEl(), { key: 'ArrowDown' })
+    const notSubmitted = fireEvent.keyDown(comboboxEl(), { key: 'Enter' })
+    expect(notSubmitted).toBe(false) // default prevented: Enter must not submit the form
+    expect(screen.getByRole('button', { name: 'Remove dependency on Billing' })).toBeInTheDocument()
+    expect(document.activeElement).toBe(comboboxEl())
+    expect(postedBodies(fetchMock)).toHaveLength(0)
+  })
+
+  it('closes the list on the first Escape and the combobox on the second, returning focus to Add dependency', () => {
+    stubFetch()
+    renderPanel('edit', thisProject, [thisProject, lake])
+    openCombobox()
+    expect(fireEvent.keyDown(comboboxEl(), { key: 'Escape' })).toBe(false) // the panel must not see this Escape
+    expect(comboboxEl()).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(fireEvent.keyDown(comboboxEl(), { key: 'Escape' })).toBe(false)
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add dependency' }))
+  })
+
+  it('reopens the list with ArrowDown after it was closed', () => {
+    stubFetch()
+    renderPanel('edit', thisProject, [thisProject, lake])
+    openCombobox()
+    fireEvent.keyDown(comboboxEl(), { key: 'Escape' })
+    expect(comboboxEl()).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.keyDown(comboboxEl(), { key: 'ArrowDown' })
+    expect(comboboxEl()).toHaveAttribute('aria-expanded', 'true')
+    expect(optionNames()).toEqual(['Data Lake'])
+  })
+
+  it('closes the combobox when focus leaves it', () => {
+    stubFetch()
+    renderPanel('edit', thisProject, [thisProject, lake])
+    openCombobox()
+    fireEvent.blur(comboboxEl())
+    expect(screen.queryByRole('combobox')).toBeNull()
+  })
+})
+
+describe('DependencyPicker empty states', () => {
+  it('says so when nothing matches the query', () => {
+    stubFetch()
+    renderPanel('edit', thisProject, [thisProject, lake])
+    openCombobox()
+    fireEvent.change(comboboxEl(), { target: { value: 'zzz' } })
+    expect(within(screen.getByRole('listbox')).getByText('No deliverables match "zzz".')).toBeInTheDocument()
+    expect(within(screen.getByRole('listbox')).queryAllByRole('option')).toHaveLength(0)
+  })
+
+  it('says so when the workspace has no other deliverable', () => {
+    stubFetch()
+    renderPanel('edit', thisProject, [thisProject])
+    openCombobox()
+    expect(
+      within(screen.getByRole('listbox')).getByText('There are no other deliverables to depend on.'),
+    ).toBeInTheDocument()
+  })
+
+  it('shows the empty copy while there are no rows, and removes it with the first row', () => {
+    stubFetch()
+    renderPanel('edit', thisProject, [thisProject, lake])
+    const copy = 'No dependencies. Use Add dependency to choose what blocks this deliverable.'
+    expect(screen.getByText(copy)).toBeInTheDocument()
+    addBlocker('Data Lake')
+    expect(screen.queryByText(copy)).toBeNull()
+  })
+})
+
+describe('Blocks (read only, edit mode)', () => {
+  const helper = 'To change these, edit the deliverable that depends on this one.'
+
+  it('lists the deliverables that depend on this one with the {this} ({from}) → {name} ({to}) summary', () => {
+    stubFetch()
+    const dependent = makeProject({
+      id: id(401),
+      name: 'Mobile App',
+      dependencies: [{ task: 'Customer Portal', task_id: THIS_ID, from: 'M2' }],
+    })
+    const later = makeProject({
+      id: id(402),
+      name: 'Reporting',
+      dependencies: [{ task: 'Customer Portal', task_id: THIS_ID, to: 'M3' }],
+    })
+    renderPanel('edit', thisProject, [thisProject, dependent, later, lake])
+    const section = screen.getByRole('heading', { name: 'Blocks' }).closest('section') as HTMLElement
+    expect(within(section).getByText('Customer Portal (M2) → Mobile App (M1)')).toBeInTheDocument()
+    expect(within(section).getByText('Customer Portal (M3) → Reporting (M3)')).toBeInTheDocument()
+    expect(within(section).queryByText('Nothing depends on this deliverable.')).toBeNull()
+    expect(within(section).getByText(helper)).toBeInTheDocument()
+    expect(within(section).queryByRole('button')).toBeNull()
+    expect(within(section).queryByRole('combobox')).toBeNull()
+  })
+
+  it('says nothing depends on it, and still explains how to change that', () => {
+    stubFetch()
+    renderPanel('edit', thisProject, [thisProject, lake])
+    const section = screen.getByRole('heading', { name: 'Blocks' }).closest('section') as HTMLElement
+    expect(within(section).getByText('Nothing depends on this deliverable.')).toBeInTheDocument()
+    expect(within(section).getByText(helper)).toBeInTheDocument()
+  })
+
+  it('is absent in add mode', () => {
+    stubFetch()
+    renderPanel('add', undefined, [lake])
+    expect(screen.queryByRole('heading', { name: 'Blocks' })).toBeNull()
+  })
+})
+
+describe('DependencyPicker long text and overflow', () => {
+  it('truncates a 300-character blocker name to one line with the full name in title', () => {
+    stubFetch()
+    const longName = 'L'.repeat(300)
+    const long = makeProject({ id: id(501), name: longName })
+    renderPanel('edit', thisProject, [thisProject, long])
+    addBlocker(longName)
+    const name = within(rowOf(longName)).getByTitle(longName)
+    expect(name.className).toContain('truncate')
+    expect(name.textContent).toBe(longName)
+  })
+
+  it('scrolls the panel body with 30 rows while header and footer stay outside the scroll area', () => {
+    stubFetch()
+    const blockers = Array.from({ length: 30 }, (_, n) => makeProject({ id: id(600 + n), name: `Blocker ${n + 1}` }))
+    const withMany = makeProject({
+      ...thisProject,
+      dependencies: blockers.map((b) => ({ task: b.name, task_id: b.id })),
+    })
+    renderPanel('edit', withMany, [withMany, ...blockers])
+    expect(screen.getAllByRole('button', { name: /^Remove dependency on / })).toHaveLength(30)
+    const body = screen.getByRole('heading', { name: 'Depends on' }).closest('.overflow-y-auto') as HTMLElement
+    expect(body).not.toBeNull()
+    expect(body).toContainElement(screen.getByRole('heading', { name: 'Blocks' }))
+    expect(body).not.toContainElement(screen.getByRole('button', { name: 'Save changes' }))
+    expect(body).not.toContainElement(screen.getByRole('button', { name: 'Close deliverable panel' }))
+  })
+})

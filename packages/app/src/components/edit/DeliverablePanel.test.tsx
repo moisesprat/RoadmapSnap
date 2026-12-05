@@ -10,6 +10,7 @@ import { ADD_DELIVERABLE_ID } from '../layout/chromeClasses'
 // The sources as text, for the banned-utility check below (Vite's ?raw import; the app has no node types).
 import panelSource from './DeliverablePanel.tsx?raw'
 import draftSource from './deliverableDraft.ts?raw'
+import pickerSource from './DependencyPicker.tsx?raw'
 import { Auth0TestProvider } from '../../test/auth0Stub'
 import type { ApiProject, ApiWorkspaceWithProjects } from '../../api/client'
 
@@ -592,7 +593,7 @@ describe('DeliverablePanel long text and style rules (UI-SPEC backstop)', () => 
 
   it('uses only the UI-SPEC type and spacing scale', () => {
     const banned = /\btext-(xs|sm|base|lg)\b|\bfont-(medium|bold|normal|semibold)\b|\bpx-(3|5)\b|\bpy-(1\.5|3)\b|\bgap-(5|sm|lg)\b/
-    for (const source of [panelSource, draftSource]) {
+    for (const source of [panelSource, draftSource, pickerSource]) {
       expect(source.match(banned)).toBeNull()
     }
   })
