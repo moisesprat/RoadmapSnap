@@ -41,7 +41,7 @@ status: partial
 - This needed one backward-compatible schema widening. `group.rename.id` and `group.move.id` change from field kind `id` to `reference` (UUID or ref) in the single `OP_SPECS` table, so `validateOps` and `OPS_JSON_SCHEMA` both pick it up. `resolveGroup` now resolves refs. Every previously valid op is still valid. Version checks (`directTargets`) still look only at UUIDs, and a restored group is not version-checked, as for any ref.
 - Tests: five new inverse cases (move + delete, move + rename + delete, moves around a deleted group, rename freeing a name that another group takes, a group created and deleted in the same set), and a seeded 400-round random walk over `group.move`, `group.rename` and `group.delete`. Each applies a set, then its inverse, and compares `normalized()`. With the source changes stashed, 6 of these fail. With them, all pass.
 
-### WR-02: Undo of a delete cannot restore display order
+### WR-02: Undo of a delete cannot restore display order, and gives the deliverable a new id and version 1
 
 **Status:** fixed: requires human verification (see the id and version note below)
 **Files modified:** `packages/core/src/applyOps.js`, `packages/core/src/ops.js`, `packages/core/tests/applyOps.test.js`, `packages/core/tests/helpers/editFixtures.js`
@@ -82,7 +82,7 @@ The new `migration-v15.test.js` runs on a scratch database through V14 and then 
 
 ## Skipped Issues
 
-### WR-04: "Import Lite config" is disabled until a workspace exists
+### WR-04: "Import Lite config" is disabled until a workspace exists, which dead-ends an editor with zero workspaces
 
 **File:** `packages/app/src/components/layout/SaasHeader.tsx:75-76`
 **Reason:** skipped on orchestrator instruction. This is a product decision, not a defect. The UI-SPEC says the Import button is disabled without a workspace, and enabling it for zero-workspace editors is deferred to Phase 6 / ORG-02, where workspace creation is designed. No code was changed.
