@@ -9,6 +9,13 @@ import { getFirstMilestoneKey, normalizeWorkflow } from '../../core/src/index.js
 /** The fixed "now" for every render; the fixtures use TIMELINE.TODAY 15/04/2026. */
 export const FIXED_NOW = new Date('2026-04-15T12:00:00Z')
 
+/** The Date a config's TIMELINE.TODAY (DD/MM/YYYY) names, at 12:00 UTC, for freezing the clock on that day. */
+export function todayOf(config: any): Date {
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(config?.TIMELINE?.TODAY ?? '')
+  if (!match) throw new Error('the config has no TIMELINE.TODAY in DD/MM/YYYY form')
+  return new Date(`${match[3]}-${match[2]}-${match[1]}T12:00:00Z`)
+}
+
 export const FIXTURES = { minimal: minimalConfig, complex: complexConfig } as const
 
 /** The eight Lite themes, in the order of the theme select in js/ui/filterBar.js. */
@@ -26,6 +33,8 @@ export const THEME_MATRIX = [
 export interface OpenLiteOptions {
   config: unknown
   theme: string
+  /** The frozen clock; defaults to FIXED_NOW. */
+  now?: Date
   /** Runs after the first render and before the final waits (for example to open a menu). */
   statePrep?: (page: Page) => Promise<void>
 }
@@ -49,11 +58,11 @@ export async function newIsolatedContext(browser: import('@playwright/test').Bro
 export async function openLite(
   context: BrowserContext,
   baseUrl: string,
-  { config, theme, statePrep }: OpenLiteOptions,
+  { config, theme, statePrep, now = FIXED_NOW }: OpenLiteOptions,
 ): Promise<Page> {
   const page = await context.newPage()
   // setFixedTime freezes Date but keeps timers running (Lite draws arrows in setTimeout).
-  await page.clock.setFixedTime(FIXED_NOW)
+  await page.clock.setFixedTime(now)
   await page.addInitScript((t) => localStorage.setItem('roadmapsnap-theme', t), theme)
   await page.route('**/js/config.js', (route) =>
     route.fulfill({ contentType: 'text/javascript', body: liteConfigScript(config) }),

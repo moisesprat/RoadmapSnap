@@ -12,6 +12,8 @@ export interface InstallApiStubsOptions {
   config: unknown
   theme: string
   role?: 'viewer' | 'editor' | 'admin'
+  /** Served for GET .../projects instead of roadmapToApi(config): an import preview is already in the API shape. */
+  payload?: any
 }
 
 const patchBodies = new WeakMap<Page, unknown[]>()
@@ -27,9 +29,9 @@ export function recordedPatches(page: Page): unknown[] {
  */
 export async function installApiStubs(
   page: Page,
-  { config, theme, role = 'editor' }: InstallApiStubsOptions,
+  { config, theme, role = 'editor', payload: given }: InstallApiStubsOptions,
 ): Promise<void> {
-  const payload = roadmapToApi(config)
+  const payload = given ?? roadmapToApi(config)
   let preferences = { theme }
   const recorded: unknown[] = []
   patchBodies.set(page, recorded)
@@ -75,6 +77,10 @@ export interface OpenSaasOptions {
   config: unknown
   theme: string
   role?: 'viewer' | 'editor' | 'admin'
+  /** The workspace payload to serve; defaults to roadmapToApi(config). */
+  payload?: any
+  /** The frozen clock; defaults to FIXED_NOW. */
+  now?: Date
 }
 
 /**
@@ -83,13 +89,13 @@ export interface OpenSaasOptions {
  */
 export async function openSaas(
   context: BrowserContext,
-  { config, theme, role }: OpenSaasOptions,
+  { config, theme, role, payload, now = FIXED_NOW }: OpenSaasOptions,
   baseUrl: string = SAAS_URL,
 ): Promise<Page> {
   const page = await context.newPage()
-  await page.clock.setFixedTime(FIXED_NOW)
+  await page.clock.setFixedTime(now)
   await page.addInitScript((t) => localStorage.setItem('roadmapsnap-theme', t), theme)
-  await installApiStubs(page, { config, theme, role })
+  await installApiStubs(page, { config, theme, role, payload })
   await page.goto(baseUrl)
   await page.waitForSelector('.lite-area .summary-dashboard')
   // The version line differs between the products; hide it but keep its layout space, as openLite does for Lite.
