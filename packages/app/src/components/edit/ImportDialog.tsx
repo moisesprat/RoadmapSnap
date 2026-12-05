@@ -10,7 +10,7 @@ import type { ChangeEvent, MouseEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiToRoadmap } from '@roadmapsnap/core'
 import type { ThemeName } from '@roadmapsnap/core'
-import type { LiteImportPreview, WorkspaceSummary } from '../../api/client'
+import type { LiteImportEntry, LiteImportPreview, LiteImportReport, WorkspaceSummary } from '../../api/client'
 import { useApi } from '../../hooks/useApi'
 import { dialogShell, fieldInput, fieldLabel, iconButton, primaryButton, secondaryButton } from '../layout/chromeClasses'
 import { LiteRoadmapView } from '../lite/LiteRoadmapView'
@@ -181,11 +181,69 @@ interface ReviewStepProps {
   onCreate: (name: string) => void
 }
 
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`
+}
+
+/** The counts line: "1 deliverable, 1 group, 1 dependency" (zero reads as plural). */
+function countsText({ deliverables, groups, dependencies }: LiteImportReport['counts']): string {
+  return [plural(deliverables, 'deliverable', 'deliverables'), plural(groups, 'group', 'groups'), plural(dependencies, 'dependency', 'dependencies')].join(', ')
+}
+
+/** Where an entry is: its line in the file, else its config path, else nowhere. */
+function locationOf(entry: LiteImportEntry): string | null {
+  if (entry.line !== null && entry.line !== undefined) return `Line ${entry.line}`
+  return entry.path || null
+}
+
+function ReportIcon({ kind }: { kind: 'error' | 'warning' }) {
+  return kind === 'error' ? (
+    <svg data-icon="error" className="shrink-0 text-danger-text" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+      <circle cx="8" cy="8" r="6.25" />
+      <path d="M8 4.5v4M8 11v.01" />
+    </svg>
+  ) : (
+    <svg data-icon="warning" className="shrink-0 text-text-dark" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M8 2.5l6 10.5H2L8 2.5z" />
+      <path d="M8 6.5v3M8 11.25v.01" />
+    </svg>
+  )
+}
+
+// Errors first, then warnings (D-19). Every string is a React text child; the file's text never becomes markup.
+function ReportList({ kind, entries }: { kind: 'error' | 'warning'; entries: LiteImportEntry[] }) {
+  if (entries.length === 0) return null
+  const label = kind === 'error' ? 'Error' : 'Warning'
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="text-14 font-600 text-text-dark">{kind === 'error' ? `Errors (${entries.length})` : `Warnings (${entries.length})`}</h3>
+      <ul className="flex flex-col gap-1">
+        {entries.map((entry, index) => {
+          const location = locationOf(entry)
+          return (
+            <li key={index} className="flex flex-col gap-1 rounded-sm bg-bg-secondary p-2">
+              <span className="flex items-center gap-1 text-12 font-600 text-text-dark">
+                <ReportIcon kind={kind} />
+                {label}
+              </span>
+              <span className="break-words text-14 font-400 text-text-dark">{entry.message}</span>
+              {location && <span className="break-words text-12 font-600 text-text-light">{location}</span>}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
 function ReviewStep({ result, today, theme, onThemeChange, pending, onChooseAnother, onCreate }: ReviewStepProps) {
   const nameId = useId()
+  const nameErrorId = useId()
   const [name, setName] = useState(result.suggestedName)
   const config = useMemo(() => (result.preview ? apiToRoadmap(result.preview, { today }) : null), [result.preview, today])
   const trimmed = name.trim()
+  const { errors, warnings, counts } = result.report
+  const blocked = errors.length > 0
 
   return (
     <>
@@ -193,18 +251,48 @@ function ReviewStep({ result, today, theme, onThemeChange, pending, onChooseAnot
         <label htmlFor={nameId} className={fieldLabel}>
           Workspace name
         </label>
-        <input id={nameId} type="text" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} className={fieldInput} />
+        <input
+          id={nameId}
+          type="text"
+          maxLength={200}
+          value={name}
+          aria-invalid={trimmed === '' ? true : undefined}
+          aria-describedby={trimmed === '' ? nameErrorId : undefined}
+          onChange={(e) => setName(e.target.value)}
+          className={fieldInput}
+        />
+        {trimmed === '' && (
+          <p id={nameErrorId} className="text-12 font-600 text-danger-text">
+            Enter a workspace name.
+          </p>
+        )}
       </div>
-      {config && (
-        <div className="max-h-[60vh] overflow-auto rounded-md border border-border">
-          <LiteRoadmapView variant="preview" config={config} today={today} theme={theme} onThemeChange={onThemeChange} />
-        </div>
+      {!blocked && <p className="text-14 font-400 text-text-dark">{countsText(counts)}</p>}
+      <div role="region" aria-label="Import report" className="flex max-h-60 flex-col gap-4 overflow-y-auto rounded-md border border-border p-2">
+        {errors.length === 0 && warnings.length === 0 && <p className="text-14 font-400 text-text-dark">No errors or warnings.</p>}
+        <ReportList kind="error" entries={errors} />
+        <ReportList kind="warning" entries={warnings} />
+      </div>
+      {blocked ? (
+        <p className="text-14 font-600 text-danger-text">
+          Fix {errors.length === 1 ? '1 error' : `${errors.length} errors`} in your file, then choose it again.
+        </p>
+      ) : (
+        config && (
+          <div className="flex flex-col gap-2">
+            <h3 className="text-14 font-600 text-text-dark">Preview</h3>
+            <p className="text-12 font-400 text-text-light">This is how the roadmap will look. Nothing is saved until you create the workspace.</p>
+            <div className="max-h-[60vh] overflow-auto rounded-md border border-border">
+              <LiteRoadmapView variant="preview" config={config} today={today} theme={theme} onThemeChange={onThemeChange} />
+            </div>
+          </div>
+        )
       )}
       <div className="flex justify-end gap-2">
         <button type="button" className={secondaryButton} disabled={pending} onClick={onChooseAnother}>
           Choose another file
         </button>
-        <button type="button" className={primaryButton} disabled={pending || trimmed === ''} onClick={() => onCreate(trimmed)}>
+        <button type="button" className={primaryButton} disabled={pending || blocked || trimmed === ''} onClick={() => onCreate(trimmed)}>
           {pending ? 'Creating…' : 'Create workspace'}
         </button>
       </div>
