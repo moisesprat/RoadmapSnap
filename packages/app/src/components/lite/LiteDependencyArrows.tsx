@@ -126,21 +126,24 @@ export function LiteDependencyArrows({
   }, [])
 
   // A click inside a dialog that does not hold this area belongs to that dialog (the import preview is a second area in
-  // one), so it must not clear this area's filters or close its graph.
-  const inOtherDialog = (target: Element) => {
-    const dialog = target.closest('dialog')
+  // one; the side panel is a dialog over the page), so it must not clear this area's filters or close its graph. The
+  // dialog is read from the event's path, which is fixed when the click is dispatched: a button that closes its own
+  // panel is already out of the document when this listener runs, and closest() on it would no longer find the dialog.
+  const inOtherDialog = (event: Event, target: Element) => {
+    const path = typeof event.composedPath === 'function' ? event.composedPath() : []
+    const dialog = path.find((node): node is HTMLDialogElement => node instanceof HTMLDialogElement) ?? target.closest('dialog')
     return dialog !== null && area !== undefined && !(area && dialog.contains(area))
   }
 
   // Two listeners, registered in Lite's order (status filters first, then the graph).
   useDocumentClick((event) => {
     const target = event.target as Element | null
-    if (!target || typeof target.closest !== 'function' || inOtherDialog(target)) return
+    if (!target || typeof target.closest !== 'function' || inOtherDialog(event, target)) return
     if (!target.closest(STATUS_OUTSIDE_CLICK_EXCLUSIONS)) onClearStatusFilters()
   })
   useDocumentClick((event) => {
     const target = event.target as Element | null
-    if (!target || typeof target.closest !== 'function' || inOtherDialog(target)) return
+    if (!target || typeof target.closest !== 'function' || inOtherDialog(event, target)) return
     if (graphName && !target.closest(GRAPH_OUTSIDE_CLICK_EXCLUSIONS)) onCloseGraph()
   })
 

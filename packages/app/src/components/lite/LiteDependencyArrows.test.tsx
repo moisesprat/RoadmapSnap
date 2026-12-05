@@ -342,4 +342,32 @@ describe('LiteDependencyArrows area scoping', () => {
     fireEvent.click(container.querySelector('#page #timeline-section') as Element)
     expect(pageClear).toHaveBeenCalledTimes(1)
   })
+
+  it('ignores a click on a control of a dialog that the click itself removes (the panel Close button)', async () => {
+    const { roadmapModel } = await liteModelFor(complex, { activeDependencyGraph: 'Event Bus' })
+    const pageClear = vi.fn()
+    const pageClose = vi.fn()
+    const { container } = render(
+      <>
+        <Scoped
+          id="page"
+          model={roadmapModel}
+          arrows={{ ...arrowProps(roadmapModel), onClearStatusFilters: pageClear, onCloseGraph: pageClose }}
+        />
+        <dialog open>
+          <button type="button" id="panel-close">
+            Close
+          </button>
+        </dialog>
+      </>,
+    )
+    // React flushes a close handler's state change before the document listener runs; a native listener on the way up
+    // removes the target the same way, so the document listener sees a button that is no longer in the dialog.
+    const button = container.querySelector('#panel-close') as HTMLElement
+    container.addEventListener('click', (event) => (event.target as Element).remove())
+    fireEvent.click(button)
+    expect(button.isConnected).toBe(false)
+    expect(pageClear).not.toHaveBeenCalled()
+    expect(pageClose).not.toHaveBeenCalled()
+  })
 })
