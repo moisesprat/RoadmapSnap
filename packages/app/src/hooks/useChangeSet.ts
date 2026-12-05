@@ -16,3 +16,6 @@ export function useChangeSet(workspaceId: string) {
     },
   })
 }
+
+/** Stub until the 03-17 task 3 GREEN commit: same as useChangeSet, no optimistic update yet. */
+export const useOptimisticChangeSet = useChangeSet

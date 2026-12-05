@@ -3,14 +3,24 @@
 // (x 260, 740px wide) and pointer events are MouseEvents carrying the pointer event names.
 import { createElement, useRef } from 'react'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { generateMonths, liteToIso, positionToDate } from '@roadmapsnap/core'
 import { dateAtPointer, useMilestoneDrag } from './useMilestoneDrag'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import type { MarkerTarget, MilestoneChange } from './useMilestoneDrag'
 import DragTooltip from '../components/edit/DragTooltip'
 import type { DragTooltipHandle } from '../components/edit/DragTooltip'
+import { useOptimisticChangeSet } from './useChangeSet'
+import { useWorkspaceProjects } from './useWorkspace'
+import { Auth0TestProvider } from '../test/auth0Stub'
+import type { ApiProject, ApiWorkspaceWithProjects } from '../api/client'
 import { firePointer } from '../test/pointer'
+// @ts-ignore Lite fixtures are plain JavaScript without declarations
+import { minimalConfig } from '../../../../tests/fixtures/config.minimal.js'
+// @ts-ignore
+import { roadmapToApi } from '../../../../tests/helpers/roadmapToApi.js'
 import { installRectMock } from '../test/rectMock'
 
 const MONTHS = generateMonths('01/2026', '12/2026')
@@ -284,5 +294,130 @@ describe('useMilestoneDrag cancel, clamp and isolation (D-06, D-07)', () => {
     expect(other.getAttribute('style')).toBe(before)
     firePointer(document, 'pointerup', { clientX: MARKER_X + 90, clientY: 300 })
     expect(other.getAttribute('style')).toBe(before)
+  })
+})
+
+describe('useOptimisticChangeSet (D-06, UI-SPEC loading: marker drag save)', () => {
+  const WORKSPACE_ID = '00000000-0000-4000-8000-000000000001'
+  const KEY = ['workspace', WORKSPACE_ID, 'projects']
+  const answer = (status: number, body: unknown) => ({ ok: status < 400, status, statusText: String(status), json: async () => body })
+
+  interface Setup {
+    payload: ApiWorkspaceWithProjects
+    alpha: ApiProject
+    body: { ops: unknown[]; expected: Record<string, number> }
+    queryClient: QueryClient
+    result: { current: { query: ReturnType<typeof useWorkspaceProjects>; move: ReturnType<typeof useOptimisticChangeSet> } }
+    posts: () => number
+    gets: () => number
+    finishPost: (status: number, body: unknown) => void
+    /** The cached payload as the page would render it. */
+    cached: () => ApiWorkspaceWithProjects
+  }
+
+  // A stubbed API whose change-set answer waits for the test, so the cache can be read while the request is in flight.
+  async function setup(): Promise<Setup> {
+    const payload = roadmapToApi(minimalConfig) as ApiWorkspaceWithProjects
+    const alpha = payload.projects.find((p) => p.name === 'Task Alpha') as ApiProject
+    let release: (reply: ReturnType<typeof answer>) => void = () => {}
+    let posts = 0
+    let gets = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: unknown, init?: RequestInit) => {
+        const path = String(url)
+        if (path.endsWith('/changesets') && init?.method === 'POST') {
+          posts++
+          return new Promise((resolve) => {
+            release = resolve
+          })
+        }
+        if (/\/projects$/.test(path)) {
+          gets++
+          return answer(200, payload)
+        }
+        return answer(404, { message: 'Not found' })
+      }),
+    )
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(Auth0TestProvider, null, createElement(QueryClientProvider, { client: queryClient }, children))
+    const { result } = renderHook(
+      () => ({ query: useWorkspaceProjects(WORKSPACE_ID), move: useOptimisticChangeSet(WORKSPACE_ID) }),
+      { wrapper },
+    )
+    await vi.waitFor(() => expect(result.current.query.data).toBeDefined())
+    gets = 0
+    return {
+      payload,
+      alpha,
+      body: {
+        ops: [{ op: 'milestone.set', task: alpha.id, key: 'M1', date: '2026-08-15' }],
+        expected: { [alpha.id]: alpha.version },
+      },
+      queryClient,
+      result,
+      posts: () => posts,
+      gets: () => gets,
+      finishPost: (status, body) => release(answer(status, body)),
+      cached: () => queryClient.getQueryData(KEY) as ApiWorkspaceWithProjects,
+    }
+  }
+
+  const alphaOf = (data: ApiWorkspaceWithProjects) => data.projects.find((p) => p.name === 'Task Alpha') as ApiProject
+
+  it('holds the locally applied payload in the cache while the request is still in flight', async () => {
+    const t = await setup()
+    const before = t.cached()
+    act(() => {
+      t.result.current.move.mutate(t.body)
+    })
+    await vi.waitFor(() => expect(alphaOf(t.cached()).milestones.M1).toBe('2026-08-15'))
+    expect(t.posts()).toBe(1)
+    expect(alphaOf(t.cached()).version).toBe(t.alpha.version + 1)
+    // Only the dragged deliverable changed; everything else is as loaded.
+    const others = (data: ApiWorkspaceWithProjects) => data.projects.filter((p) => p.id !== t.alpha.id)
+    expect(others(t.cached())).toEqual(others(before))
+    expect(t.cached().workspace.id).toBe(before.workspace.id)
+    expect(t.cached().workspace.workflow_definition).toEqual(before.workspace.workflow_definition)
+    t.finishPost(200, { changeSetId: 'c', created: {}, versions: {}, inverse: { ops: [], expected: {} }, warnings: [] })
+  })
+
+  it('invalidates and refetches the snapshot after the server accepts it', async () => {
+    const t = await setup()
+    act(() => {
+      t.result.current.move.mutate(t.body)
+    })
+    await vi.waitFor(() => expect(t.posts()).toBe(1))
+    expect(t.gets()).toBe(0)
+    t.finishPost(200, { changeSetId: 'c', created: {}, versions: {}, inverse: { ops: [], expected: {} }, warnings: [] })
+    await vi.waitFor(() => expect(t.gets()).toBe(1))
+  })
+
+  it('restores the previous cache on a 5xx answer', async () => {
+    const t = await setup()
+    const before = t.cached()
+    act(() => {
+      t.result.current.move.mutate(t.body)
+    })
+    await vi.waitFor(() => expect(alphaOf(t.cached()).milestones.M1).toBe('2026-08-15'))
+    t.finishPost(500, { error: 'Internal Server Error', message: 'boom' })
+    await vi.waitFor(() => expect(t.result.current.move.isError).toBe(true))
+    expect(t.cached()).toEqual(before)
+    expect(alphaOf(t.cached()).milestones.M1).toBe(t.alpha.milestones.M1)
+  })
+
+  it('restores the previous cache on a 409 CONFLICT and surfaces the code', async () => {
+    const t = await setup()
+    const before = t.cached()
+    act(() => {
+      t.result.current.move.mutate(t.body)
+    })
+    await vi.waitFor(() => expect(alphaOf(t.cached()).milestones.M1).toBe('2026-08-15'))
+    t.finishPost(409, { error: 'Conflict', message: 'Changed by someone else', code: 'CONFLICT' })
+    await vi.waitFor(() => expect(t.result.current.move.isError).toBe(true))
+    expect(t.cached()).toEqual(before)
+    expect((t.result.current.move.error as { status: number; code?: string }).status).toBe(409)
+    expect((t.result.current.move.error as { code?: string }).code).toBe('CONFLICT')
   })
 })

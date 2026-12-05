@@ -31,6 +31,8 @@ interface Routes {
   patchStatus?: number
   /** Runs when a change set is posted, so a test can swap the payload the next refetch answers with. */
   onChangeSet?: () => void
+  /** Replaces the change-set answer (default: 200 with an empty inverse); may wait, so a request can stay in flight. */
+  changeSetReply?: () => Promise<{ status: number; body: unknown }>
 }
 
 const ME = { sub: 's', email: 'e', name: 'n', preferences: { theme: 'light' }, role: 'editor', orgId: 'o', orgs: [] }
@@ -50,6 +52,10 @@ function stubApi(routes: Routes) {
     if (url.endsWith('/api/v1/workspaces') && routes.workspaces !== undefined) return jsonResponse(routes.workspaces)
     if (url.endsWith('/changesets') && _init?.method === 'POST') {
       routes.onChangeSet?.()
+      if (routes.changeSetReply) {
+        const reply = await routes.changeSetReply()
+        return jsonResponse(reply.body, reply.status)
+      }
       return jsonResponse({ changeSetId: 'c1', created: {}, versions: {}, inverse: [], warnings: [] })
     }
     if (/\/api\/v1\/workspaces\/[^/]+\/projects$/.test(url) && routes.projects !== undefined) {
@@ -545,5 +551,77 @@ describe('DashboardPage milestone drag (D-06)', () => {
     firePointer(document, 'pointerup', { clientX: startX + 80, clientY: 100 })
     expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith('/changesets') && init?.method === 'POST')).toBe(false)
     restore.mockRestore()
+  })
+
+  describe('optimistic drop (UI-SPEC: marker drag save)', () => {
+    const OK = { changeSetId: 'c1', created: {}, versions: {}, inverse: { ops: [], expected: {} }, warnings: [] }
+    const barsOf = (container: HTMLElement) =>
+      Array.from(container.querySelectorAll('.gantt-bar')).map((el) => el.getAttribute('style'))
+
+    async function drag(container: HTMLElement) {
+      const marker = await alphaMarker(container)
+      const originalLeft = marker.style.left
+      const bars = barsOf(container)
+      const startX = TRACK.left + (parseFloat(originalLeft) / 100) * TRACK.width
+      firePointer(marker, 'pointerdown', { clientX: startX, clientY: 100 })
+      firePointer(document, 'pointermove', { clientX: startX + 74, clientY: 100 })
+      firePointer(document, 'pointerup', { clientX: startX + 74, clientY: 100 })
+      return { marker, originalLeft, bars }
+    }
+
+    it('re-renders the bar at once, before the request resolves, then settles after the answer', async () => {
+      const restore = mockTrackRects()
+      let finish: (reply: { status: number; body: unknown }) => void = () => {}
+      const fetchMock = stubApi({
+        workspaces: ONE_WORKSPACE,
+        projects: payload(),
+        changeSetReply: () => new Promise((resolve) => (finish = resolve)),
+      })
+      const { container } = renderPage()
+      const { bars } = await drag(container)
+      await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith('/changesets') && init?.method === 'POST')).toBe(true))
+      // Nothing has been answered: the page already shows Alpha's moved milestone through the optimistic cache.
+      await waitFor(() => expect(barsOf(container)).not.toEqual(bars))
+      expect(screen.queryByText(/^Moved M1 for Task Alpha/)).toBeNull()
+      finish({ status: 200, body: OK })
+      expect(await screen.findByText(/^Moved M1 for Task Alpha to /)).toBeInTheDocument()
+      restore.mockRestore()
+    })
+
+    it('puts the marker and bars back and says it could not move the milestone after a server error', async () => {
+      const restore = mockTrackRects()
+      stubApi({
+        workspaces: ONE_WORKSPACE,
+        projects: payload(),
+        changeSetReply: async () => ({ status: 500, body: { error: 'Internal Server Error', message: 'boom' } }),
+      })
+      const { container } = renderPage()
+      const { originalLeft, bars } = await drag(container)
+      expect(await screen.findByText('Could not move the milestone. Try again.')).toBeInTheDocument()
+      const marker = await alphaMarker(container)
+      expect(marker.style.left).toBe(originalLeft)
+      expect(barsOf(container)).toEqual(bars)
+      expect(screen.queryByText(/^Moved M1/)).toBeNull()
+      restore.mockRestore()
+    })
+
+    it('puts everything back and offers Refresh on a 409 CONFLICT', async () => {
+      const restore = mockTrackRects()
+      const fetchMock = stubApi({
+        workspaces: ONE_WORKSPACE,
+        projects: payload(),
+        changeSetReply: async () => ({ status: 409, body: { error: 'Conflict', message: 'stale', code: 'CONFLICT' } }),
+      })
+      const { container } = renderPage()
+      const { originalLeft, bars } = await drag(container)
+      expect(await screen.findByText('Someone else changed Task Alpha. Refresh to see their version.')).toBeInTheDocument()
+      expect((await alphaMarker(container)).style.left).toBe(originalLeft)
+      expect(barsOf(container)).toEqual(bars)
+      const loads = () => fetchMock.mock.calls.filter(([url]) => /\/projects$/.test(String(url))).length
+      const before = loads()
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+      await waitFor(() => expect(loads()).toBeGreaterThan(before))
+      restore.mockRestore()
+    })
   })
 })
