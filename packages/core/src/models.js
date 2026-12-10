@@ -266,7 +266,11 @@ export function buildFilterBarModel(roadmapModel) {
     const labels = config.ENTITY_LABELS;
     const { filter, sort } = state;
     const theme = state.theme || roadmapModel.theme;
-    const lastMilestoneKey = getLastMilestoneKey(workflow);
+    const milestones = getMilestones(workflow);
+    const lastMilestone = milestones[milestones.length - 1];
+    const lastMilestoneLabel = lastMilestone && lastMilestone.title
+        ? `${lastMilestone.title} date`
+        : `${getLastMilestoneKey(workflow)} Date`;
     /** @type {FilterBarModel['zoomOptions']} */
     const zoomOptions = [
         { zoom: '3mo', months: 3, label: '3mo' },
@@ -284,7 +288,7 @@ export function buildFilterBarModel(roadmapModel) {
         sortByOptions: [
             { value: 'name', label: 'Name' },
             { value: 'status', label: 'Status' },
-            { value: 'm3date', label: `${lastMilestoneKey} Date` },
+            { value: 'm3date', label: lastMilestoneLabel },
             { value: 'risk', label: 'Risk' },
         ].map(o => ({ ...o, selected: sort.by === o.value })),
         sortOrderOptions: [

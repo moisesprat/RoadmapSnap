@@ -237,14 +237,16 @@ test('buildFilterBarModel sort options label the last milestone date and flag th
   assert.deepEqual(model.sortByOptions, [
     { value: 'name', label: 'Name', selected: false },
     { value: 'status', label: 'Status', selected: false },
-    { value: 'm3date', label: 'M3 Date', selected: false },
+    { value: 'm3date', label: 'Release date', selected: false },
     { value: 'risk', label: 'Risk', selected: true },
   ]);
   assert.deepEqual(model.sortOrderOptions, [
     { value: 'asc', label: 'Asc', selected: false },
     { value: 'desc', label: 'Desc', selected: true },
   ]);
-  assert.equal(filterBarFor(minimalConfig).sortByOptions[2].label, 'M1 Date');
+  assert.equal(filterBarFor(minimalConfig).sortByOptions[2].label, 'Done date');
+  const untitled = { ...minimalConfig, WORKFLOW: minimalConfig.WORKFLOW.map(w => (w.type === 'milestone' ? { ...w, title: '' } : w)) };
+  assert.equal(filterBarFor(untitled).sortByOptions[2].label, 'M1 Date');
 });
 
 test('buildFilterBarModel zoom options flag the active zoom', () => {
