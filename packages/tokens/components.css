@@ -488,6 +488,13 @@
     flex-shrink: 0;
 }
 
+/* Behind plan: current ▸ planned state (deliverable.plannedStatus) */
+.status-indicator.status-delayed {
+    box-shadow: 0 0 0 1.5px var(--color-risk);
+    padding: 2px 3px;
+    white-space: nowrap;
+}
+
 .status-indicator.state-0 { background: var(--color-state-0); color: #172b4d; }
 .status-indicator.state-1 { background: var(--color-state-1); color: white; }
 .status-indicator.state-2 { background: var(--color-state-2); color: white; }

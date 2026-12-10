@@ -45,10 +45,10 @@ function renderTimelineGrid(model) {
         return html`<div class="data-source-row ${atRiskClass} ${groupItemClass} ${row.dependencyClass} ${descopedClass}">
             <div class="source-name ${statusClass}">
                 ${riskIndicatorHTML}
-                <span class="source-name-text">${row.name}</span>
+                <span class="source-name-text" title="${row.name}">${row.name}</span>
                 ${infoLinkHTML}
                 ${dependencyIconFragment}
-                <span class="status-indicator ${indicatorClass}" title="${row.status.title}">${row.status.short}</span>
+                <span class="status-indicator ${indicatorClass}${row.status.planned ? ' status-delayed' : ''}" title="${row.status.title}">${row.status.short}${row.status.planned ? '▸' + row.status.planned.short : ''}</span>
             </div>
             <div class="timeline-track">
                 ${raw(gridLinesHTML)}

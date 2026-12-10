@@ -111,6 +111,17 @@
           },
           "group": { "type": "string" },
           "atRisk": { "type": "boolean", "default": false },
+          "plannedStatus": {
+            "type": "string",
+            "description": "State key the deliverable should be in according to plan. When it differs from the date-derived state, the status badge shows current ▸ planned (behind plan)."
+          },
+          "plannedStatusDate": {
+            "anyOf": [
+              { "type": "string", "pattern": "^(0?[1-9]|[12][0-9]|3[01])/(0?[1-9]|1[0-2])/\\d{4}$" },
+              { "type": "string", "maxLength": 0 }
+            ],
+            "description": "Since when plannedStatus is due (DD/MM/YYYY); shown as the delay in days."
+          },
           "descoped": { "type": "boolean", "default": false },
           "showInTimeline": { "type": "boolean", "default": true },
           "tags": {

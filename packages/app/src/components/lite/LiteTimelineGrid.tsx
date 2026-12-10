@@ -94,7 +94,7 @@ function SourceRow({ row, model, onToggleGraph }: RowProps) {
         {row.atRisk && (
           <div className="risk-indicator" title="At Risk" dangerouslySetInnerHTML={{ __html: RISK_ICON_SVG }} />
         )}
-        <span className="source-name-text">{row.name}</span>{' '}
+        <span className="source-name-text" title={row.name}>{row.name}</span>{' '}
         {row.safeLink && (
           <>
             <a
@@ -120,8 +120,11 @@ function SourceRow({ row, model, onToggleGraph }: RowProps) {
             <DependencyIcon type={dependency.type} />
           </div>
         )}
-        <span className={classes('status-indicator', `state-${row.stateIndex}`)} title={row.status.title}>
-          {row.status.short}
+        <span
+          className={classes('status-indicator', `state-${row.stateIndex}`, row.status.planned && 'status-delayed')}
+          title={row.status.title}
+        >
+          {row.status.planned ? `${row.status.short}▸${row.status.planned.short}` : row.status.short}
         </span>
       </div>
       <div className="timeline-track">

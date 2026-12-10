@@ -240,3 +240,17 @@ test('workflow with fewer than 3 items produces an error', () => {
   const { errors } = validateConfig(config);
   assert.ok(errors.some(e => e.includes('at least 3') || e.includes('WORKFLOW')));
 });
+
+test('plannedStatus must be a WORKFLOW state key and plannedStatusDate DD/MM/YYYY (warnings)', () => {
+  const config = structuredClone(minimalConfig);
+  config.DELIVERABLES[0].plannedStatus = 'NOPE';
+  config.DELIVERABLES[0].plannedStatusDate = '2026-04-12';
+  const result = validateConfig(config);
+  assert.equal(result.errors.length, 0);
+  assert.ok(result.warnings.some((w) => w.includes('plannedStatus "NOPE"')));
+  assert.ok(result.warnings.some((w) => w.includes('plannedStatusDate')));
+  const ok = structuredClone(minimalConfig);
+  ok.DELIVERABLES[0].plannedStatus = ok.WORKFLOW.find((w) => w.type === 'state').key;
+  ok.DELIVERABLES[0].plannedStatusDate = '12/04/2026';
+  assert.deepEqual(validateConfig(ok).warnings.filter((w) => w.includes('planned')), []);
+});

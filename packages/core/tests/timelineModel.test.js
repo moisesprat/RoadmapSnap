@@ -219,3 +219,31 @@ test('groupNamesForNodes returns each group of the graph nodes once, in delivera
   assert.deepEqual(names, ['Platform', 'Apps']);
   assert.deepEqual(groupNamesForNodes([], complexConfig.DELIVERABLES), []);
 });
+
+test('plannedStatus different from the derived state: status names the planned state and the delay', () => {
+  const config = structuredClone(minimalConfig);
+  const source = config.DELIVERABLES[0];
+  const timeline0 = timelineOf(config);
+  const before = rowOf(timeline0, source.name).status;
+  assert.deepEqual(Object.keys(before), ['short', 'title']);
+  const states = config.WORKFLOW.filter((w) => w.type === 'state');
+  const other = states.find((s) => s.title !== before.title);
+  source.plannedStatus = other.key;
+  source.plannedStatusDate = '12/04/2026';
+  const row = rowOf(timelineOf(config), source.name);
+  assert.equal(row.status.short, before.short);
+  assert.deepEqual(row.status.planned, { short: other.short || other.key, title: other.title || other.key });
+  assert.equal(row.status.lateDays, 3); // TODAY 15/04/2026
+  assert.equal(row.status.title, before.title + ' · planned: ' + other.title + ' since 12 Apr (3 days late)');
+});
+
+test('plannedStatus equal to the derived state or unknown changes nothing', () => {
+  const config = structuredClone(minimalConfig);
+  const source = config.DELIVERABLES[0];
+  const before = rowOf(timelineOf(config), source.name).status;
+  const states = config.WORKFLOW.filter((w) => w.type === 'state');
+  source.plannedStatus = states.find((s) => s.title === before.title).key;
+  assert.deepEqual(rowOf(timelineOf(config), source.name).status, before);
+  source.plannedStatus = 'NOPE';
+  assert.deepEqual(rowOf(timelineOf(config), source.name).status, before);
+});

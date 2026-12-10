@@ -146,6 +146,17 @@ function validateConfig(config) {
                 }
             }
 
+            // Warnings: plannedStatus must name a WORKFLOW state
+            if (del.plannedStatus != null && del.plannedStatus !== '' && Array.isArray(config.WORKFLOW)) {
+                var stateKeys = config.WORKFLOW.filter(function (w) { return w && w.type === 'state'; }).map(function (w) { return w.key; });
+                if (stateKeys.indexOf(del.plannedStatus) === -1) {
+                    warnings.push('plannedStatus "' + del.plannedStatus + '" of "' + (del.name || '?') + '" is not a WORKFLOW state key.');
+                }
+            }
+            if (del.plannedStatusDate != null && del.plannedStatusDate !== '' && !isDDMMYYYY(del.plannedStatusDate)) {
+                warnings.push('plannedStatusDate of "' + (del.name || '?') + '" does not match DD/MM/YYYY: ' + del.plannedStatusDate);
+            }
+
             // Warnings: dependencies reference unknown task
             if (Array.isArray(del.dependencies)) {
                 for (var x = 0; x < del.dependencies.length; x++) {

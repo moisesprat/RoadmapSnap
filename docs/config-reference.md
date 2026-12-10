@@ -139,6 +139,8 @@ const CONFIG = {
 | `name` | string | Yes | Must be unique across DELIVERABLES. | — |
 | `group` | string | Optional |  | — |
 | `atRisk` | boolean | Optional |  | false |
+| `plannedStatus` | string | Optional | State key the deliverable should be in according to plan. When it differs from the date-derived state, the status badge shows current ▸ planned (behind plan). | — |
+| `plannedStatusDate` | — | Optional | Since when plannedStatus is due (DD/MM/YYYY); shown as the delay in days. | — |
 | `descoped` | boolean | Optional |  | false |
 | `showInTimeline` | boolean | Optional |  | true |
 | `tags` | array | Optional |  | — |

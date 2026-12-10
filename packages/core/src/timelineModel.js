@@ -7,7 +7,7 @@
  * data. Pure: no DOM, no storage, no clock.
  */
 
-import { formatDateDisplay } from './dates.js';
+import { formatDateDisplay, parseDDMMYYYY } from './dates.js';
 import { getTimelineHeaderPeriods } from './timeline.js';
 import {
     getStates, getMilestones, getFirstMilestoneKey, getLastMilestoneKey, getMilestoneByKey, getMilestoneDate,
@@ -24,7 +24,7 @@ import { safeHttpUrl } from './markup.js';
  *   atRisk: boolean,
  *   descoped: boolean,
  *   dependencyClass: string,
- *   status: { short: string, title: string },
+ *   status: { short: string, title: string, planned?: { short: string, title: string }, lateDays?: number | null },
  *   segments: { left: number, width: number, segmentClass: string, isFuture: boolean }[],
  *   markers: { position: number, slotClass: string, short: string, date: string, dateText: string, hideLabel: boolean }[],
  *   ganttTooltip: string,
@@ -55,6 +55,32 @@ import { safeHttpUrl } from './markup.js';
  * @param {import('./workflow.js').Deliverable[]} sources
  * @returns {{ groups: Record<string, import('./workflow.js').Deliverable[]>, ungrouped: import('./workflow.js').Deliverable[] }}
  */
+/**
+ * The status text of a row. With `plannedStatus` (a state key different from the date-derived state) the row is
+ * behind plan: `planned` names the state it should be in and the title says since when and how many days late
+ * (`plannedStatusDate`, DD/MM/YYYY, compared with today). The keys are only present for such rows.
+ * @param {{ status: string, state?: { short?: string, title?: string } | null }} vm
+ * @param {{ plannedStatus?: string, plannedStatusDate?: string }} source
+ * @param {{ key: string, short?: string, title?: string }[]} statesDef
+ * @param {string} today DD/MM/YYYY
+ * @returns {TimelineRow['status']}
+ */
+function buildStatus(vm, source, statesDef, today) {
+    const short = (vm.state && vm.state.short) || vm.status;
+    const title = (vm.state && vm.state.title) || vm.status;
+    const plannedDef = source.plannedStatus ? statesDef.find(s => s.key === source.plannedStatus) : null;
+    if (!plannedDef || plannedDef.key === vm.status) return { short, title };
+    const planned = { short: plannedDef.short || plannedDef.key, title: plannedDef.title || plannedDef.key };
+    let lateDays = null;
+    const since = source.plannedStatusDate ? parseDDMMYYYY(source.plannedStatusDate) : null;
+    const now = parseDDMMYYYY(today);
+    if (since && now) lateDays = Math.max(0, Math.round((now.getTime() - since.getTime()) / 86400000));
+    let text = title + ' · planned: ' + planned.title;
+    if (since) text += ' since ' + formatDateDisplay(/** @type {string} */ (source.plannedStatusDate));
+    if (lateDays) text += ' (' + lateDays + (lateDays === 1 ? ' day' : ' days') + ' late)';
+    return { short, title: text, planned, lateDays };
+}
+
 export function groupDeliverables(sources) {
     /** @type {Record<string, import('./workflow.js').Deliverable[]>} */
     const groups = Object.create(null);
@@ -236,10 +262,7 @@ function buildRow(source, groupItem, roadmapModel, deliverables) {
         atRisk: vm.atRisk,
         descoped: vm.descoped,
         dependencyClass: vm.dependencyClass,
-        status: {
-            short: (vm.state && vm.state.short) || vm.status,
-            title: (vm.state && vm.state.title) || vm.status,
-        },
+        status: buildStatus(vm, source, statesDef, today),
         segments: vm.ganttSegments,
         markers: vm.milestoneMarkers.map(m => ({ ...m, dateText: formatDateDisplay(m.date) })),
         ganttTooltip: ganttTooltipLines.length ? ganttTooltipLines.join('\n') : '',
