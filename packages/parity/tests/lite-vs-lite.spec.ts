@@ -11,7 +11,7 @@ const CASES = Object.entries(FIXTURES).flatMap(([fixture, config]) =>
 
 test('the matrix covers 2 fixtures x 8 themes', () => {
   expect(Object.keys(FIXTURES)).toHaveLength(2)
-  expect(THEME_MATRIX).toHaveLength(8)
+  expect(THEME_MATRIX).toHaveLength(9)
   expect(CASES).toHaveLength(16)
 })
 

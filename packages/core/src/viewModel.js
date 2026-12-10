@@ -32,11 +32,16 @@ const EVERGREEN_STATE_PALETTE = [
     '#cccccc', '#676767', '#277e6e', '#6cbe4c', '#cbd938', '#44b4a1', '#48a2cf', '#0b3c56'
 ];
 
+// Matches [data-theme="harbour"]: CGM-inspired navy/sky-blue with CGM accent colours
+const HARBOUR_STATE_PALETTE = [
+    '#d3d3d3', '#2ba1ea', '#fbba00', '#ef7d14', '#94c11c', '#4c7094', '#99adc2', '#002447'
+];
+
 // When markers are within this % of the timeline, show only the last (most relevant) one
 const MILESTONE_OVERLAP_THRESHOLD_PCT = 2;
 
 /**
- * The fill color of a state. Only the monochrome, papallona and evergreen themes have their own palette; every
+ * The fill color of a state. Only the monochrome, papallona, evergreen and harbour themes have their own palette; every
  * other theme (light, dark, professional, colorful, blank, unknown) uses the light palette. An unknown state
  * key uses index 0 and the index is capped at 7.
  * @param {string | null | undefined} theme
@@ -52,6 +57,7 @@ export function resolveStateColor(theme, workflow, statusKey) {
     if (theme === 'monochrome') return MONO_STATE_PALETTE[index];
     if (theme === 'papallona') return PAPALLONA_STATE_PALETTE[index];
     if (theme === 'evergreen') return EVERGREEN_STATE_PALETTE[index];
+    if (theme === 'harbour') return HARBOUR_STATE_PALETTE[index];
     return STATE_PALETTE[index];
 }
 

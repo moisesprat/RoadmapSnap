@@ -714,3 +714,115 @@ body, .lite-area {
         box-shadow: none;
     }
 }
+
+/* Harbour — CGM-inspired: navy chrome, sky-blue highlights, CGM accent colours (https://www.cgm.com/deu_de). */
+[data-theme="harbour"] {
+    --color-bg-page: #f4f4f4;
+    --color-bg-white: #ffffff;
+    --color-bg-secondary: #f5f7f9;
+    --color-border: #e5e5e5;
+    --color-text-dark: #1f1f1f;
+    --color-text-light: #757575;
+    --color-start: #003366;
+    --color-m0: var(--color-state-2);
+    --color-m1: #2ba1ea;
+    --color-m2: #fbba00;
+    --color-m3: #ef7d14;
+    --color-m4: #94c11c;
+    --color-m5: #4c7094;
+    --color-state-0: #d3d3d3;
+    --color-state-1: #2ba1ea;
+    --color-state-2: #fbba00;
+    --color-state-3: #ef7d14;
+    --color-state-4: #94c11c;
+    --color-state-5: #4c7094;
+    --color-state-6: #99adc2;
+    --color-state-7: #002447;
+    --color-dependency-inbound: #2ba1ea;
+    --color-dependency-outbound: #ef7d14;
+    --color-risk: #e3000f;
+    --color-today: #e3000f;
+}
+
+[data-theme="harbour"] body, [data-theme="harbour"] .lite-area {
+    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+}
+
+[data-theme="harbour"] .summary-dashboard {
+    background: linear-gradient(135deg, #ffffff 0%, #e5eaef 100%);
+}
+
+[data-theme="harbour"] .kpi-card.total {
+    background: linear-gradient(135deg, #002447 0%, #003366 50%, #2ba1ea 100%);
+    color: #ffffff;
+}
+
+[data-theme="harbour"] .kpi-card.active {
+    box-shadow: 0 0 0 3px rgba(43, 161, 234, 0.45), 0 4px 12px rgba(0, 51, 102, 0.12);
+}
+
+[data-theme="harbour"] .risk-summary {
+    background: rgba(227, 0, 15, 0.06);
+    border: 1px solid rgba(227, 0, 15, 0.28);
+}
+
+[data-theme="harbour"] .risk-summary.clickable:hover {
+    background: rgba(227, 0, 15, 0.12);
+    border-color: rgba(227, 0, 15, 0.42);
+}
+
+[data-theme="harbour"] .risk-summary.clickable.active {
+    background: rgba(227, 0, 15, 0.16);
+    border-color: var(--color-risk);
+    box-shadow: 0 0 0 2px rgba(227, 0, 15, 0.2);
+}
+
+[data-theme="harbour"] .filter-select:focus,
+[data-theme="harbour"] .filter-input:focus {
+    border-color: #2ba1ea;
+    box-shadow: 0 0 0 2px rgba(43, 161, 234, 0.25);
+}
+
+[data-theme="harbour"] .filter-clear {
+    background: #e5eaef;
+}
+
+[data-theme="harbour"] .filter-clear:hover {
+    background: #99adc2;
+}
+
+[data-theme="harbour"] .theme-toggle:hover {
+    border-color: #003366;
+    background: rgba(0, 51, 102, 0.06);
+}
+
+[data-theme="harbour"] .export-btn {
+    background: linear-gradient(135deg, #002447 0%, #003366 100%);
+    color: #ffffff;
+}
+
+[data-theme="harbour"] .export-btn:hover {
+    box-shadow: 0 4px 14px rgba(0, 51, 102, 0.35);
+}
+
+[data-theme="harbour"] .export-btn.secondary {
+    background: linear-gradient(135deg, #597998 0%, #4c7094 100%);
+}
+
+[data-theme="harbour"] .info-link {
+    color: #003366;
+}
+
+[data-theme="harbour"] .zoom-btn:hover {
+    border-color: #003366;
+}
+
+[data-theme="harbour"] .zoom-btn.active {
+    background: #003366;
+    border-color: #003366;
+    color: #ffffff;
+}
+
+[data-theme="harbour"] .month-column {
+    background: #f5f7f9;
+}

@@ -25,7 +25,7 @@ const STATE_CASES: { state: StateName; theme: string }[] = [
 // A skipped theme, fixture or state must not pass silently: the suite asserts its own case count.
 test('the matrix covers 2 fixtures x 8 themes and every listed state', () => {
   expect(Object.keys(FIXTURES).sort()).toEqual(['complex', 'minimal'])
-  expect(THEME_MATRIX).toHaveLength(8)
+  expect(THEME_MATRIX).toHaveLength(9)
   expect(MATRIX).toHaveLength(16)
   expect([...ALL_STATES].sort()).toEqual(
     ['collapsed', 'graphHover', 'riskOnly', 'scrolled', 'search', 'status', 'zoom6'].sort(),

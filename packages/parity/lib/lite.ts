@@ -11,7 +11,7 @@ export const FIXED_NOW = new Date('2026-04-15T12:00:00Z')
 
 export const FIXTURES = { minimal: minimalConfig, complex: complexConfig } as const
 
-/** The eight Lite themes, in the order of the theme select in js/ui/filterBar.js. */
+/** The nine Lite themes, in the order of the theme select in js/ui/filterBar.js. */
 export const THEME_MATRIX = [
   'light',
   'dark',
@@ -21,6 +21,7 @@ export const THEME_MATRIX = [
   'monochrome',
   'papallona',
   'evergreen',
+  'harbour',
 ] as const
 
 export interface OpenLiteOptions {

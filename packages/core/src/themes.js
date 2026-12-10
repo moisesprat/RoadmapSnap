@@ -1,10 +1,10 @@
 /**
  * RoadmapSnap core: theme definitions and resolution.
- * Single canonical list of the eight Lite themes, in the order Lite's filter bar renders them.
+ * Single canonical list of the nine Lite themes, in the order Lite's filter bar renders them.
  * Pure: no DOM, no storage, no clock.
  */
 
-/** @typedef {'light' | 'dark' | 'professional' | 'colorful' | 'blank' | 'monochrome' | 'papallona' | 'evergreen'} ThemeName */
+/** @typedef {'light' | 'dark' | 'professional' | 'colorful' | 'blank' | 'monochrome' | 'papallona' | 'evergreen' | 'harbour'} ThemeName */
 
 /** @type {readonly ThemeName[]} */
 export const THEMES = Object.freeze([
@@ -16,6 +16,7 @@ export const THEMES = Object.freeze([
   'monochrome',
   'papallona',
   'evergreen',
+  'harbour',
 ]);
 
 /** @type {Readonly<Record<ThemeName, string>>} */
@@ -28,6 +29,7 @@ export const THEME_LABELS = Object.freeze({
   monochrome: 'Monochrome',
   papallona: 'Papallona',
   evergreen: 'Evergreen',
+  harbour: 'Harbour',
 });
 
 /** @type {ThemeName} */

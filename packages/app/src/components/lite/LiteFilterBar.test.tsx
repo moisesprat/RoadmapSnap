@@ -116,13 +116,13 @@ describe('LiteFilterBar behavior', () => {
     expect(input.value).toBe('')
   })
 
-  it('lists the eight themes with their labels, marks the current one and reports a change', async () => {
+  it('lists the nine themes with their labels, marks the current one and reports a change', async () => {
     const onThemeChange = vi.fn()
     const model = await modelFor()
     const { container } = render(bar(model, makeActions(), { theme: 'dark', onThemeChange }))
     const select = container.querySelector('.theme-select') as HTMLSelectElement
     const labels = Array.from(select.options).map((o) => o.textContent)
-    expect(labels).toEqual(['Light', 'Dark', 'Professional', 'Colorful', 'Blank', 'Monochrome', 'Papallona', 'Evergreen'])
+    expect(labels).toEqual(['Light', 'Dark', 'Professional', 'Colorful', 'Blank', 'Monochrome', 'Papallona', 'Evergreen', 'Harbour'])
     expect(select.value).toBe('dark')
     fireEvent.change(select, { target: { value: 'evergreen' } })
     expect(onThemeChange).toHaveBeenCalledWith('evergreen')

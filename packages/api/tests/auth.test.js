@@ -171,11 +171,11 @@ test('PATCH /auth/me returns only sub, email, name and preferences', async () =>
   assert.equal(body.preferences.theme, 'dark');
 });
 
-const EIGHT_THEMES = ['light', 'dark', 'professional', 'colorful', 'blank', 'monochrome', 'papallona', 'evergreen'];
+const NINE_THEMES = ['light', 'dark', 'professional', 'colorful', 'blank', 'monochrome', 'papallona', 'evergreen', 'harbour'];
 
-test('PATCH /auth/me persists each of the eight themes and GET /auth/me reads it back', async () => {
+test('PATCH /auth/me persists each of the nine themes and GET /auth/me reads it back', async () => {
   const token = await signToken({ sub: fx.aliceSub, email: fx.aliceEmail, name: 'Alice Admin' });
-  for (const theme of EIGHT_THEMES) {
+  for (const theme of NINE_THEMES) {
     const patch = await app.inject({
       method: 'PATCH',
       url: '/auth/me',
@@ -191,7 +191,7 @@ test('PATCH /auth/me persists each of the eight themes and GET /auth/me reads it
   }
 });
 
-test('PATCH /auth/me with a theme outside the eight returns 400 and keeps the stored theme', async () => {
+test('PATCH /auth/me with a theme outside the nine returns 400 and keeps the stored theme', async () => {
   const token = await signToken({ sub: fx.aliceSub, email: fx.aliceEmail, name: 'Alice Admin' });
   const keep = await app.inject({
     method: 'PATCH',

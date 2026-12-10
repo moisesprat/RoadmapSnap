@@ -169,3 +169,36 @@
   --color-on-accent: #ffffff;
   --color-danger: #c42a1e;
 }
+
+/* Harbour — CGM-inspired navy/sky-blue palette with CGM's accent colours (reference: https://www.cgm.com/deu_de).
+   Lite + app (matches packages/core/src/viewModel.js HARBOUR_STATE_PALETTE). */
+[data-theme="harbour"] {
+  --color-bg-page: #f4f4f4;
+  --color-bg-white: #ffffff;
+  --color-bg-secondary: #f5f7f9;
+  --color-border: #e5e5e5;
+  --color-text-dark: #1f1f1f;
+  --color-text-light: #757575;
+  --color-start: #003366;
+  --color-m0: var(--color-state-2);
+  --color-m1: #2ba1ea;
+  --color-m2: #fbba00;
+  --color-m3: #ef7d14;
+  --color-m4: #94c11c;
+  --color-m5: #4c7094;
+  --color-state-0: #d3d3d3;
+  --color-state-1: #2ba1ea;
+  --color-state-2: #fbba00;
+  --color-state-3: #ef7d14;
+  --color-state-4: #94c11c;
+  --color-state-5: #4c7094;
+  --color-state-6: #99adc2;
+  --color-state-7: #002447;
+  --color-dependency-inbound: #2ba1ea;
+  --color-dependency-outbound: #ef7d14;
+  --color-risk: #e3000f;
+  --color-today: #e3000f;
+  --color-accent: #003366;
+  --color-on-accent: #ffffff;
+  --color-danger: #d63706;
+}
