@@ -5,8 +5,16 @@ titles: json
 findings:
   - id: WR-01
     severity: warning
-    disposition: fixed
-    title: "Undo does not restore group order when `group.move` and `group.delete` are in one change set"
+    disposition: open
+    title: "hoistGroupRestores puts a group's restore ahead of group.move undo ops, so undo can return groups in the wrong order"
+  - id: IN-01
+    severity: info
+    disposition: open
+    title: "The V15 guard also blocks a fresh install when the migrating role cannot bypass RLS"
+  - id: IN-02
+    severity: info
+    disposition: open
+    title: "A late undo failure replaces whatever toast is showing, including a newer undo toast"
   - id: WR-02
     severity: warning
     disposition: fixed
@@ -23,14 +31,6 @@ findings:
     severity: warning
     disposition: fixed
     title: "A failed undo is lost silently when the toast is replaced or dismissed while the undo is in flight"
-  - id: IN-01
-    severity: info
-    disposition: open
-    title: "Import resolves dependency names by raw name, but validation and the uniqueness rule use trimmed names"
-  - id: IN-02
-    severity: info
-    disposition: open
-    title: "Import body limit (600 KiB) can be hit by a legal 512 KiB file because of JSON escaping"
   - id: IN-03
     severity: info
     disposition: open
@@ -47,26 +47,26 @@ findings:
     severity: info
     disposition: open
     title: "Each project edit writes two UPDATEs (and two audit rows) per change set"
-open: 6
+open: 7
 total: 11
-recorded: 2026-12-05T18:27:40.783Z
+recorded: 2026-12-20T17:16:43.197Z
 ---
 
 # Phase 03: Code Review Disposition
 
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
-| WR-01 | warning | fixed | 03-REVIEW-FIX.md |
-| WR-02 | warning | fixed | 03-REVIEW-FIX.md |
-| WR-03 | warning | fixed | 03-REVIEW-FIX.md |
-| WR-04 | warning | skipped | 03-REVIEW-FIX.md |
-| WR-05 | warning | fixed | 03-REVIEW-FIX.md |
+| WR-01 | warning | open | - |
 | IN-01 | info | open | - |
 | IN-02 | info | open | - |
-| IN-03 | info | open | - |
-| IN-04 | info | open | - |
-| IN-05 | info | open | - |
-| IN-06 | info | open | - |
+| WR-02 | warning | fixed | 03-REVIEW-FIX.md (not in the current review) |
+| WR-03 | warning | fixed | 03-REVIEW-FIX.md (not in the current review) |
+| WR-04 | warning | skipped | 03-REVIEW-FIX.md (not in the current review) |
+| WR-05 | warning | fixed | 03-REVIEW-FIX.md (not in the current review) |
+| IN-03 | info | open | - (not in the current review) |
+| IN-04 | info | open | - (not in the current review) |
+| IN-05 | info | open | - (not in the current review) |
+| IN-06 | info | open | - (not in the current review) |
 
 Dispositions: `open` (recorded, not yet triaged), `fixed`, `skipped`, `deferred`.
 Set `deferred` by hand and put the reason in the Source cell; both are preserved. A `|` in the reason is kept as prose and escaped on the next run.
