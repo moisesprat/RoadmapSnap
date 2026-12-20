@@ -1,1 +1,1 @@
-No external API integration: the phase builds the project's own change-set and import endpoints, uses the browser's built-in Popover and Pointer Events platform APIs, and adds the acorn and ajv libraries; it calls no third-party service, SDK or remote API.
+No external API integration: the phase adds its own change-set and import endpoints, browser platform APIs (Popover, Pointer Events) and local libraries (acorn, ajv); no third-party service.

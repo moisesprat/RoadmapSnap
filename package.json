@@ -13,6 +13,7 @@
     "test:watch": "node --test --watch tests/**/*.test.js packages/core/tests/*.test.js",
     "validate": "node scripts/validate-config.mjs",
     "docs": "node scripts/generate-docs.mjs",
+    "roadmap:update": "node scripts/roadmap-update.mjs",
     "dev": "vite",
     "build": "vite build && mkdir -p dist/js && cp js/config.js dist/js/",
     "build:check": "vite build && node scripts/generate-docs.mjs && mkdir -p dist/js && cp js/config.js dist/js/ && echo \"Build + docs succeeded\"",
