@@ -30,6 +30,8 @@ export const isoToLiteDate = isoToLite
 /** Dependency from API (task name; optional from/to milestone keys later) */
 export interface ProjectDependency {
   task: string
+  /** The blocker's deliverable id (the snapshot sends it; change-set ops address dependencies by id). */
+  task_id?: string
   from?: string
   to?: string
 }
@@ -68,16 +70,71 @@ export interface Workspace {
   settings: Record<string, unknown>
 }
 
-/** A project without its milestones: what the project dialogs read, whichever date format the milestones use. */
-export type ProjectRow = Omit<Project, 'milestones'>
+/**
+ * A project row as GET /workspaces/:id/projects sends it: milestones are ISO dates (or null), group_id points at the
+ * groups table (null means no group) and version is the optimistic-concurrency token a change set must echo (D-10).
+ */
+export type ApiProject = Omit<Project, 'milestones'> & {
+  milestones: ApiMilestoneMap
+  group_id: string | null
+  version: number
+}
 
-/** A project row as GET /workspaces/:id/projects sends it: milestones are ISO dates (or null). */
-export type ApiProject = Omit<Project, 'milestones'> & { milestones: ApiMilestoneMap }
+/** A group as the snapshot sends it. */
+export interface ApiGroup {
+  id: string
+  name: string
+  position: number
+  version: number
+}
 
 /** The raw payload of GET /workspaces/:id/projects; core apiToRoadmap is the only ISO-to-Lite conversion (D-15). */
 export interface ApiWorkspaceWithProjects {
   workspace: Workspace
+  groups: ApiGroup[]
   projects: ApiProject[]
+}
+
+/** The body of POST /workspaces/:id/changesets: ordered ops plus the loaded version of each entity they touch. */
+export interface ChangeSetBody {
+  ops: unknown[]
+  expected: Record<string, number>
+}
+
+/** The 200 answer of POST /workspaces/:id/changesets. */
+export interface ChangeSetResult {
+  changeSetId: string
+  /** Client ref to the UUID the server gave the entity created under it. */
+  created: Record<string, string>
+  versions: Record<string, number>
+  /** The change set that undoes this one (ops plus the versions it expects); posting it back restores the previous state. */
+  inverse: ChangeSetBody
+  warnings: unknown[]
+}
+
+/** One report entry of a Lite import: a parse, schema or import-rule problem with where it is (line and/or config path). */
+export interface LiteImportEntry {
+  code: string
+  message: string
+  path: string | null
+  line: number | null
+}
+
+/** The report of POST /imports/lite/preview: blocking errors, warnings and what the import would create. */
+export interface LiteImportReport {
+  errors: LiteImportEntry[]
+  warnings: LiteImportEntry[]
+  counts: { deliverables: number; groups: number; dependencies: number }
+}
+
+/**
+ * The 200 answer of POST /imports/lite/preview. preview is the exact payload the workspace GET returns once the import
+ * is saved (null when the report has errors); suggestedName is the default workspace name.
+ */
+export interface LiteImportPreview {
+  preview: ApiWorkspaceWithProjects | null
+  report: LiteImportReport
+  suggestedName: string
 }
 
 export interface UserPreferences {
@@ -101,20 +158,16 @@ export interface CurrentUser {
   orgs: OrgMembership[]
 }
 
-export interface CreateProjectBody {
-  name: string
-  group_name?: string | null
-  at_risk?: boolean
-  descoped?: boolean
-  show_in_timeline?: boolean
-  tags?: string[]
-  external_link?: string | null
-}
-
+/**
+ * A failed API call. code is the API's machine code (CONFLICT, NOT_FOUND, CYCLE, DUPLICATE_NAME, ...) and details the
+ * body's errors array (or its conflicts array); UI surfaces branch on code, never on the message text.
+ */
 export class ApiError extends Error {
   constructor(
     public status: number,
-    message: string
+    message: string,
+    public code?: string,
+    public details?: unknown
   ) {
     super(message)
     this.name = 'ApiError'
@@ -153,13 +206,17 @@ export class ApiClient {
     })
     if (!res.ok) {
       let message = res.statusText
+      let code: string | undefined
+      let details: unknown
       try {
-        const data = await res.json() as { message?: string; error?: string }
+        const data = await res.json() as { message?: string; error?: string; code?: string; errors?: unknown }
         message = data.message ?? data.error ?? message
+        if (typeof data.code === 'string') code = data.code
+        details = data.errors
       } catch {
-        // ignore
+        // A body that is not JSON keeps the status text.
       }
-      throw new ApiError(res.status, message)
+      throw new ApiError(res.status, message, code, details)
     }
     // DELETE answers 204 with no body; Response.json() rejects on an empty body, so a success would read as a failure.
     if (res.status === 204 || res.headers?.get('content-length') === '0') {
@@ -197,16 +254,19 @@ export class ApiClient {
     return this.request('PATCH', '/auth/me', body)
   }
 
-  createProject(workspaceId: string, body: CreateProjectBody): Promise<{ project: Project }> {
-    return this.request('POST', `/api/v1/workspaces/${workspaceId}/projects`, body)
+  /** The single roadmap write path: one atomic change set (D-03), checked against the loaded versions (D-10). */
+  postChangeSet(workspaceId: string, body: ChangeSetBody): Promise<ChangeSetResult> {
+    return this.request('POST', `/api/v1/workspaces/${workspaceId}/changesets`, body)
   }
 
-  updateProject(projectId: string, body: Partial<CreateProjectBody>): Promise<{ project: Project }> {
-    return this.request('PATCH', `/api/v1/projects/${projectId}`, body)
+  /** D-20: parses an uploaded config.js on the server (never executed) and answers with the report and the preview. */
+  previewLiteImport(body: { filename: string; source: string }): Promise<LiteImportPreview> {
+    return this.request('POST', '/api/v1/imports/lite/preview', body)
   }
 
-  deleteProject(projectId: string): Promise<void> {
-    return this.request('DELETE', `/api/v1/projects/${projectId}`)
+  /** D-17: creates a NEW workspace from the same source; the server re-parses it and never reads a client model. */
+  confirmLiteImport(body: { name: string; filename: string; source: string }): Promise<{ workspace: WorkspaceSummary }> {
+    return this.request('POST', '/api/v1/imports/lite', body)
   }
 }
 

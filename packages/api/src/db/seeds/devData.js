@@ -34,7 +34,7 @@ const SCHEDULE_5 = {
 function deliverable(n, group, atRisk, milestones) {
   return {
     name: `Deliverable ${n}`,
-    group_name: group,
+    group,
     at_risk: atRisk,
     show_in_timeline: true,
     display_order: n * 10,
@@ -78,8 +78,12 @@ export const DEMO_ORG_A = {
     settings: {
       start_month: '05/2025',
       end_month: '07/2026',
-      group_order: ['Team A', 'Team B'],
     },
+    // Groups are rows (name and position); projects point at them by name through `group`.
+    groups: [
+      { name: 'Team A', position: 0 },
+      { name: 'Team B', position: 1 },
+    ],
   },
   projects: [
     deliverable(1, 'Team A', false, SCHEDULE_1),
@@ -104,7 +108,7 @@ export const DEMO_ORG_A = {
 function initiative(n, label, group, atRisk, milestones) {
   return {
     name: `Initiative ${label} ${n}`,
-    group_name: group,
+    group,
     at_risk: atRisk,
     show_in_timeline: true,
     display_order: 0,
@@ -142,8 +146,11 @@ export const DEMO_ORG_B = {
     settings: {
       start_month: '01/2026',
       end_month: '12/2026',
-      group_order: ['Alpha', 'Beta'],
     },
+    groups: [
+      { name: 'Alpha', position: 0 },
+      { name: 'Beta', position: 1 },
+    ],
   },
   projects: [
     initiative(1, 'Alpha', 'Alpha', false, { PLAN: '2026-01-15', BUILD: '2026-04-01', LAUNCH: '2026-05-15' }),

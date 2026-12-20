@@ -31,6 +31,9 @@ import {
   closePools,
 } from './helpers/db.js';
 
+// A tiny Lite config: the import routes only ever parse text, so the body needs no real workspace.
+const LITE_SOURCE = 'const CONFIG = { TIMELINE: { START_MONTH: "01/2026", END_MONTH: "12/2026" }, WORKFLOW: [], DELIVERABLES: [] };';
+
 let app;
 const fx = {};
 const strangerSub = uniq('stranger');
@@ -65,17 +68,20 @@ async function snapshotB() {
     [orgId]
   );
   const projects = await pool.query(
-    `SELECT id, name, group_name, at_risk, descoped, show_in_timeline, tags, external_link, display_order
-       FROM projects WHERE org_id = $1 ORDER BY id`,
+    `SELECT p.id, p.name, g.name AS group_name, p.group_id, p.version, p.at_risk, p.descoped, p.show_in_timeline, p.tags, p.external_link, p.display_order
+       FROM projects p LEFT JOIN groups g ON g.id = p.group_id WHERE p.org_id = $1 ORDER BY p.id`,
     [orgId]
   );
-  const milestones = await pool.query('SELECT count(*)::int AS n FROM milestones WHERE org_id = $1', [orgId]);
+  const milestones = await pool.query(
+    'SELECT project_id, milestone_key, planned_date FROM milestones WHERE org_id = $1 ORDER BY project_id, milestone_key',
+    [orgId]
+  );
   const dependencies = await pool.query('SELECT count(*)::int AS n FROM dependencies WHERE org_id = $1', [orgId]);
   const prefs = await pool.query('SELECT preferences FROM users WHERE id = $1', [fx.bob.id]);
   return JSON.stringify({
     workspaces: workspaces.rows,
     projects: projects.rows,
-    milestones: milestones.rows[0].n,
+    milestones: milestones.rows,
     dependencies: dependencies.rows[0].n,
     bobPreferences: prefs.rows[0]?.preferences ?? null,
   });
@@ -118,6 +124,17 @@ before(async () => {
 
   fx.wsA = await createWorkspace(fx.orgA.id, fx.alice.id, { name: 'WS A', slug: uniq('ws-a') });
   fx.wsB = await createWorkspace(fx.orgB.id, fx.bob.id, { name: 'WS B', slug: uniq('ws-b') });
+  // The change-set endpoint validates milestone keys against the workspace workflow.
+  await adminPool().query('UPDATE workspaces SET workflow_definition = $2::jsonb WHERE id = $1', [
+    fx.wsA.id,
+    JSON.stringify([
+      { type: 'state', key: 'NS', short: 'NS', title: 'Not Started' },
+      { type: 'milestone', key: 'START', short: 'GO', title: 'Start' },
+      { type: 'state', key: 'S1', short: 'S1', title: 'Phase 1' },
+      { type: 'milestone', key: 'M1', short: 'M1', title: 'Dev Complete' },
+      { type: 'state', key: 'S2', short: 'S2', title: 'Phase 2' },
+    ]),
+  ]);
   fx.A1 = await createProject(fx.orgA.id, fx.wsA.id, { name: uniq('A1'), groupName: 'Group A' });
   fx.A2 = await createProject(fx.orgA.id, fx.wsA.id, { name: uniq('A2'), groupName: 'Group A' });
   fx.B1 = await createProject(fx.orgB.id, fx.wsB.id, { name: uniq('B1'), groupName: 'Group B' });
@@ -223,18 +240,37 @@ const SHAPES = {
   }),
   'DELETE /api/v1/workspaces/:workspaceId': () => ({ url: `/api/v1/workspaces/${fx.wsB.id}` }),
   'GET /api/v1/workspaces/:workspaceId/projects': () => ({ url: `/api/v1/workspaces/${fx.wsB.id}/projects` }),
-  'POST /api/v1/workspaces/:workspaceId/projects': () => ({
-    url: `/api/v1/workspaces/${fx.wsB.id}/projects`,
-    body: { name: 'x' },
+  'POST /api/v1/workspaces/:workspaceId/changesets': () => ({
+    url: `/api/v1/workspaces/${fx.wsB.id}/changesets`,
+    body: { ops: [{ op: 'milestone.set', task: fx.B1.id, key: 'START', date: '2026-06-01' }], expected: { [fx.B1.id]: 1 } },
   }),
-  'PATCH /api/v1/projects/:projectId': () => ({
-    url: `/api/v1/projects/${fx.B1.id}`,
-    body: { name: 'x' },
+  'POST /api/v1/imports/lite/preview': () => ({
+    url: '/api/v1/imports/lite/preview',
+    body: { filename: 'config.js', source: LITE_SOURCE },
   }),
-  'DELETE /api/v1/projects/:projectId': () => ({ url: `/api/v1/projects/${fx.B1.id}` }),
+  'POST /api/v1/imports/lite': () => ({
+    url: '/api/v1/imports/lite',
+    body: { name: 'x', filename: 'config.js', source: LITE_SOURCE },
+  }),
 };
 
 const MATRIX = {
+  'POST /api/v1/imports/lite': async () => {
+    // An import only ever creates a workspace in the caller's own org; naming org B is refused before the handler runs.
+    const res = await call(fx.alice, 'POST', '/api/v1/imports/lite', {
+      headers: { 'x-org-id': fx.orgB.id },
+      body: { name: 'x', filename: 'config.js', source: LITE_SOURCE },
+    });
+    assertNotAMember(res, 'POST /imports/lite with x-org-id B');
+  },
+  'POST /api/v1/imports/lite/preview': async () => {
+    // Alice names org B: the context step refuses before the handler reads the upload.
+    const res = await call(fx.alice, 'POST', '/api/v1/imports/lite/preview', {
+      headers: { 'x-org-id': fx.orgB.id },
+      body: { filename: 'config.js', source: LITE_SOURCE },
+    });
+    assertNotAMember(res, 'POST /imports/lite/preview with x-org-id B');
+  },
   'GET /auth/me': async () => {
     const res = await call(fx.alice, 'GET', '/auth/me', { headers: { 'x-org-id': fx.orgB.id } });
     assertNotAMember(res, 'GET /auth/me with x-org-id B');
@@ -278,18 +314,12 @@ const MATRIX = {
     const res = await call(fx.alice, 'GET', `/api/v1/workspaces/${fx.wsB.id}/projects`);
     assert.equal(res.statusCode, 404);
   },
-  'POST /api/v1/workspaces/:workspaceId/projects': async () => {
-    const res = await call(fx.alice, 'POST', `/api/v1/workspaces/${fx.wsB.id}/projects`, {
-      body: { name: 'x' },
+  'POST /api/v1/workspaces/:workspaceId/changesets': async () => {
+    // Alice is an admin of org A only: org B's workspace is invisible to her, so the change set
+    // answers 404 and org B's snapshot (compared by unchangedB) stays identical.
+    const res = await call(fx.alice, 'POST', `/api/v1/workspaces/${fx.wsB.id}/changesets`, {
+      body: { ops: [{ op: 'milestone.set', task: fx.B1.id, key: 'START', date: '2026-06-01' }], expected: { [fx.B1.id]: 1 } },
     });
-    assert.equal(res.statusCode, 404);
-  },
-  'PATCH /api/v1/projects/:projectId': async () => {
-    const res = await call(fx.alice, 'PATCH', `/api/v1/projects/${fx.B1.id}`, { body: { name: 'x' } });
-    assert.equal(res.statusCode, 404);
-  },
-  'DELETE /api/v1/projects/:projectId': async () => {
-    const res = await call(fx.alice, 'DELETE', `/api/v1/projects/${fx.B1.id}`);
     assert.equal(res.statusCode, 404);
   },
 };
@@ -359,9 +389,7 @@ test('a caller with no membership gets 403 NO_ORG on every tenant route, and 200
     ['GET', `/api/v1/workspaces/${fx.wsA.id}`],
     ['GET', `/api/v1/workspaces/${fx.wsA.id}/projects`],
     ['POST', '/api/v1/workspaces', { name: 'x', slug: uniq('x') }],
-    ['POST', `/api/v1/workspaces/${fx.wsA.id}/projects`, { name: 'x' }],
-    ['PATCH', `/api/v1/projects/${fx.A1.id}`, { name: 'x' }],
-    ['DELETE', `/api/v1/projects/${fx.A1.id}`],
+    ['POST', `/api/v1/workspaces/${fx.wsA.id}/changesets`, { ops: [] }],
   ];
   for (const [method, url, body] of cases) {
     const res = await call(stranger, method, url, { body });
@@ -422,17 +450,44 @@ test('20 interleaved parallel requests from org A and org B callers each see onl
 });
 
 test('a write through an app-role request is audited with the caller user_id and org_id', async () => {
-  const res = await call(fx.alice, 'POST', `/api/v1/workspaces/${fx.wsA.id}/projects`, {
-    body: { name: uniq('audited') },
+  const res = await call(fx.alice, 'POST', `/api/v1/workspaces/${fx.wsA.id}/changesets`, {
+    body: { ops: [{ op: 'milestone.set', task: fx.A1.id, key: 'START', date: '2026-04-02' }], expected: { [fx.A1.id]: 1 } },
   });
-  assert.equal(res.statusCode, 201);
-  const projectId = res.json().project.id;
+  assert.equal(res.statusCode, 200, res.body);
   const audit = await adminPool().query(
     `SELECT user_id, org_id FROM audit_events
-      WHERE entity_id = $1 AND action = 'INSERT' AND entity_type = 'projects'`,
-    [projectId]
+      WHERE entity_id = $1 AND action = 'UPDATE' AND entity_type = 'projects'`,
+    [fx.A1.id]
   );
   assert.equal(audit.rowCount, 1);
   assert.equal(audit.rows[0].user_id, fx.alice.id);
   assert.equal(audit.rows[0].org_id, fx.orgA.id);
+});
+
+// --- Retired write routes (D-23) and the V15 schema ------------------------------------------
+
+test('the retired project write routes answer 404 while a change set to the same workspace still saves (D-23)', async () => {
+  const old = await call(fx.alice, 'POST', `/api/v1/workspaces/${fx.wsA.id}/projects`, { body: { name: uniq('gone') } });
+  assert.equal(old.statusCode, 404, `POST /projects must be gone: ${old.statusCode} ${old.body}`);
+  const patched = await call(fx.alice, 'PATCH', `/api/v1/projects/${fx.A2.id}`, { body: { name: 'x' } });
+  assert.equal(patched.statusCode, 404);
+  const deleted = await call(fx.alice, 'DELETE', `/api/v1/projects/${fx.A2.id}`);
+  assert.equal(deleted.statusCode, 404);
+
+  const saved = await call(fx.alice, 'POST', `/api/v1/workspaces/${fx.wsA.id}/changesets`, {
+    body: { ops: [{ op: 'milestone.set', task: fx.A2.id, key: 'START', date: '2026-04-05' }], expected: { [fx.A2.id]: 1 } },
+  });
+  assert.equal(saved.statusCode, 200, saved.body);
+});
+test('projects has no group_name column after migrate (V15, D-15)', async () => {
+  const res = await adminPool().query(
+    `SELECT column_name FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'projects' AND column_name = 'group_name'`
+  );
+  assert.equal(res.rowCount, 0);
+});
+
+test('no workspace keeps a group_order key in settings after migrate (V15, D-15)', async () => {
+  const res = await adminPool().query(`SELECT count(*)::int AS n FROM workspaces WHERE settings ? 'group_order'`);
+  assert.equal(res.rows[0].n, 0);
 });

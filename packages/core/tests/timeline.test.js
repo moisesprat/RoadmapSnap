@@ -193,6 +193,62 @@ test('calculatePosition clamps to the range and returns null for a bad date or n
   assert.equal(core.calculatePosition('01/05/2026', []), null);
 });
 
+// D-06: positionToDate inverts calculatePosition. The file pins TZ to UTC above, so each zone under test is set
+// for the length of its own test (Node re-reads process.env.TZ on assignment) and the pin is restored after.
+function withTimeZone(zone, fn) {
+  const previous = process.env.TZ;
+  process.env.TZ = zone;
+  try {
+    fn();
+  } finally {
+    process.env.TZ = previous;
+  }
+}
+
+for (const zone of ['UTC', 'America/Los_Angeles']) {
+  test(`positionToDate returns the exact day calculatePosition drew, for every day of 01/2025..12/2027 (${zone})`, () => {
+    withTimeZone(zone, () => {
+      const months = core.generateMonths('01/2025', '12/2027');
+      let checked = 0;
+      for (let t = new Date(2025, 0, 1); t.getFullYear() < 2028; t = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1)) {
+        const day = core.formatDDMMYYYY(t);
+        assert.equal(core.positionToDate(core.calculatePosition(day, months), months), day, day);
+        checked++;
+      }
+      assert.equal(checked, 1095);
+    });
+  });
+}
+
+test('positionToDate round-trips on a zoom window whose first column starts mid-month', () => {
+  const months = core.generateVisibleMonthsForZoom(new Date(2026, 3, 15), 6);
+  const day = '20/07/2026';
+  assert.equal(core.positionToDate(core.calculatePosition(day, months), months), day);
+  assert.equal(core.positionToDate(0, months), '15/04/2026');
+});
+
+test('positionToDate clamps to the first and last day of the range and snaps to whole days', () => {
+  const months = monthsFrom(2026, 12);
+  assert.equal(core.positionToDate(-5, months), '01/01/2026');
+  assert.equal(core.positionToDate(0, months), '01/01/2026');
+  assert.equal(core.positionToDate(100, months), '31/12/2026');
+  assert.equal(core.positionToDate(150, months), '31/12/2026');
+  // 120 of 365 days elapsed is 01/05; a quarter of a day either side still snaps to it.
+  const exact = (120 / 365) * 100;
+  assert.equal(core.positionToDate(exact + 0.05, months), '01/05/2026');
+  assert.equal(core.positionToDate(exact - 0.05, months), '01/05/2026');
+});
+
+test('positionToDate returns null for a non-finite position or no months', () => {
+  const months = monthsFrom(2026, 12);
+  for (const bad of [NaN, Infinity, -Infinity, undefined, null, '50']) {
+    assert.equal(core.positionToDate(bad, months), null);
+  }
+  assert.equal(core.positionToDate(50, []), null);
+  assert.equal(core.positionToDate(50, null), null);
+  assert.equal(core.positionToDate(50, undefined), null);
+});
+
 test('isDateInRange includes the first day of the range and excludes the day after the last month', () => {
   const months = core.generateMonths('01/2026', '06/2026');
   assert.equal(core.isDateInRange('01/01/2026', months), true);

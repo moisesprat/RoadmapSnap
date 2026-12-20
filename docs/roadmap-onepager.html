@@ -1,0 +1,1338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RoadmapSnap — Program Roadmap (one-pager)</title>
+<style>
+  :root {
+    color-scheme: light;
+    --surface-0: #f4f4f1;
+    --surface-1: #fcfcfb;
+    --surface-2: #efeeea;
+    --line: #dcdad3;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted: #77756f;
+    --accent: #2a78d6;
+    --good: #0a7a3c;
+    --warn: #9a6200;
+    --crit: #b3261e;
+    /* categorical lanes, fixed order (reference palette slots 1-6) */
+    --lane-found: #2a78d6;
+    --lane-product: #eb6834;
+    --lane-teams: #1baf7a;
+    --lane-ai: #eda100;
+    --lane-launch: #e87ba4;
+    --lane-money: #008300;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --surface-0: #121211;
+      --surface-1: #1a1a19;
+      --surface-2: #242422;
+      --line: #3a3936;
+      --text-primary: #f0efec;
+      --text-secondary: #c3c2b7;
+      --text-muted: #9a988f;
+      --accent: #3987e5;
+      --good: #4cc27d;
+      --warn: #e0a43a;
+      --crit: #ff8a80;
+      --lane-found: #3987e5;
+      --lane-product: #d95926;
+      --lane-teams: #199e70;
+      --lane-ai: #c98500;
+      --lane-launch: #d55181;
+      --lane-money: #0ca30c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--surface-0); color: var(--text-primary);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  .page { max-width: 1280px; margin: 0 auto; padding: 20px 20px 40px; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); margin: 0 0 8px; }
+  .sub { color: var(--text-secondary); margin: 2px 0 14px; }
+  .card { background: var(--surface-1); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .goal { display: grid; grid-template-columns: 1.2fr 1.2fr 1fr; gap: 12px; margin-bottom: 12px; }
+  .goal .card { border-top: 3px solid var(--accent); }
+  .goal p { margin: 0 0 6px; }
+  .goal ul { margin: 4px 0 0; padding-left: 18px; }
+  .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin-bottom: 12px; }
+  .kpi .v { font-size: 22px; font-weight: 650; line-height: 1.15; }
+  .kpi .l { color: var(--text-secondary); font-size: 12px; }
+  .kpi .n { color: var(--text-muted); font-size: 11px; margin-top: 2px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 18px 28px; align-items: center; margin-bottom: 12px; }
+  .controls label { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 13px; }
+  .controls output { font-weight: 650; color: var(--text-primary); min-width: 64px; }
+  input[type=range] { accent-color: var(--accent); width: 170px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .progress { height: 10px; background: var(--surface-2); border-radius: 5px; overflow: hidden; margin: 6px 0 2px; }
+  .progress i { display: block; height: 100%; background: var(--good); }
+
+  /* gantt */
+  .gantt-wrap { overflow-x: auto; }
+  .gantt { position: relative; min-width: 100%; }
+  .row { display: grid; align-items: center; height: 34px; border-bottom: 1px solid var(--line); }
+  .row.head { height: 40px; position: relative; }
+  .rl { padding: 0 10px 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; position: sticky; left: 0; background: var(--surface-1); z-index: 3; height: 100%; display: flex; align-items: center; gap: 8px; border-right: 1px solid var(--line); }
+  .rl .st { font-size: 14px; width: 16px; text-align: center; color: var(--text-secondary); }
+  .rl small { color: var(--text-muted); }
+  .track { position: relative; height: 100%; }
+  .gridline { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); opacity: .7; }
+  .wk { position: absolute; top: 4px; font-size: 11px; color: var(--text-muted); transform: translateX(4px); white-space: nowrap; }
+  .bar {
+    position: absolute; top: 7px; height: 20px; border-radius: 4px; border: 0; padding: 0; cursor: pointer;
+    outline-offset: 2px; box-shadow: 0 0 0 2px var(--surface-1);
+  }
+  .bar:hover, .bar:focus-visible { filter: brightness(1.12); outline: 2px solid var(--text-primary); }
+  .bar.proposed { background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.45) 0 3px, transparent 3px 7px) !important; }
+  .bar.donepart { opacity: .45; }
+  .bar .pct { position: absolute; inset: 0; border-radius: 4px; background: rgba(0,0,0,.28); }
+  .today { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--crit); z-index: 2; pointer-events: none; }
+  .today-lbl { position: absolute; top: -1px; font-size: 10px; font-weight: 650; color: var(--crit); transform: translateX(4px); z-index: 2; }
+  .ms { position: absolute; top: 9px; width: 16px; height: 16px; transform: rotate(45deg); border: 0; padding: 0; cursor: pointer; border-radius: 2px; box-shadow: 0 0 0 2px var(--surface-1); background: var(--text-primary); }
+  .ms:hover, .ms:focus-visible { outline: 2px solid var(--accent); }
+  .ms.done { background: var(--good); }
+  .mslbl { position: absolute; top: 24px; font-size: 10px; color: var(--text-secondary); transform: translateX(-50%); white-space: nowrap; pointer-events: none; }
+
+  /* weekly consumption */
+  .wchart { position: relative; height: 130px; margin-top: 6px; }
+  .wcol { position: absolute; bottom: 18px; display: flex; flex-direction: column-reverse; gap: 2px; }
+  .wseg { border-radius: 2px; cursor: pointer; }
+  .wseg:hover { filter: brightness(1.15); outline: 2px solid var(--text-primary); }
+  .wlbl { position: absolute; bottom: 2px; font-size: 10px; color: var(--text-muted); text-align: center; }
+  .budgetline { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--text-secondary); }
+  .budgetlbl { position: absolute; left: 354px; font-size: 11px; color: var(--text-secondary); background: var(--surface-1); padding: 0 4px; transform: translateY(-110%); }
+
+  .cols { display: grid; grid-template-columns: 1.4fr 1fr; gap: 12px; margin-top: 12px; }
+  .risk { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .risk:last-child { border-bottom: 0; }
+  .sev { font-weight: 650; min-width: 52px; }
+  .sev.h { color: var(--crit); } .sev.m { color: var(--warn); } .sev.l { color: var(--good); }
+  ul.tight { margin: 4px 0 0; padding-left: 18px; }
+  ul.tight li { margin: 2px 0; }
+  details { margin-top: 12px; }
+  summary { cursor: pointer; font-weight: 600; color: var(--text-secondary); }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; margin-top: 8px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--text-secondary); font-weight: 600; }
+  .foot { color: var(--text-muted); font-size: 12px; margin-top: 14px; }
+
+  #tip {
+    position: fixed; z-index: 50; max-width: 380px; pointer-events: none; display: none;
+    background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--line);
+    border-radius: 10px; padding: 12px 14px; box-shadow: 0 8px 28px rgba(0,0,0,.22); font-size: 12.5px;
+  }
+  #tip h3 { margin: 0 0 2px; font-size: 14px; }
+  #tip .meta { color: var(--text-secondary); margin-bottom: 6px; }
+  #tip b.k { display: block; margin-top: 7px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); }
+  #tip ul { margin: 2px 0 0; padding-left: 16px; }
+  #tip .badge { display: inline-block; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); font-size: 11px; margin-right: 4px; }
+
+  @media (max-width: 960px) {
+    .goal, .cols { grid-template-columns: 1fr; }
+    .kpis { grid-template-columns: repeat(2, 1fr); }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>RoadmapSnap — program roadmap</h1>
+  <p class="sub">Status as of <strong id="asof"></strong> (generated <span id="gen"></span>) · refresh with <code>npm run roadmap:update</code> · reads <code>.planning/</code>, git history and Claude Code transcripts · hover or focus any bar, diamond or weekly segment for details</p>
+
+  <section class="goal" aria-label="Project goal">
+    <div class="card">
+      <h2>Why we are doing this</h2>
+      <p>PMOs and program managers run programs on slides and spreadsheets. <strong>RoadmapSnap Lite</strong> proved that a timeline, KPI dashboard, dependencies and risk view is what they want, but it is one static file: no sharing, no in-browser editing, no accounts, so it cannot become a business.</p>
+    </div>
+    <div class="card">
+      <h2>Goal</h2>
+      <p>A <strong>hosted, multi-organization SaaS</strong> where a team's roadmap looks and behaves exactly like Lite (same timeline, dashboard, dependencies, filters, themes), is shared, stored and editable, and where Claude creates roadmaps and applies plain-language changes only after the user confirms. Runs with <code>docker compose up</code>. Then clean up, polish and <strong>start monetizing</strong>; Lite stays free as the funnel.</p>
+    </div>
+    <div class="card">
+      <h2>Done means</h2>
+      <ul class="tight">
+        <li>All 54 v1 requirements verified</li>
+        <li>Two-org isolation proven in CI through nginx</li>
+        <li>AI spend capped per org from the first call</li>
+        <li>A paid plan a stranger can buy</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="kpis" id="kpis" aria-label="Status"></section>
+
+  <section class="card" style="margin-bottom:12px">
+    <h2>Plan sizing — your token budget drives the dates</h2>
+    <div class="controls">
+      <label>Token unit <select id="metric"><option value="fresh">fresh input + output</option><option value="all">all processed (incl. cache reads)</option></select></label>
+      <label>Weekly budget <input type="range" id="budget" min="1" max="40" step="1" value="10"> <output id="budgetOut"></output></label>
+      <label>Rework buffer <input type="range" id="buffer" min="0" max="60" step="5" value="25"> <output id="bufferOut"></output></label>
+      <label><input type="checkbox" id="calib" checked> calibrate to measured usage</label>
+      <label><input type="checkbox" id="money" checked> include monetization track</label>
+    </div>
+    <div class="foot" style="margin:0"><span id="calibNote"></span>. "Fresh + output" counts new input, cache writes and generated tokens; "all" also counts every cache read, which makes numbers about 15× larger. Set the budget to what <code>/usage</code> shows you can spend on this project per week, in the unit you pick.</div>
+  </section>
+
+  <section class="card" aria-label="Roadmap timeline">
+    <h2>Timeline</h2>
+    <div class="legend" id="legend"></div>
+    <div class="gantt-wrap"><div class="gantt" id="gantt"></div></div>
+    <h2 style="margin-top:14px">Weekly token consumption vs allowance</h2>
+    <div class="gantt-wrap"><div class="wchart" id="wchart"></div></div>
+  </section>
+
+  <section class="cols">
+    <div class="card">
+      <h2>Top risks to the program</h2>
+      <div id="risks"></div>
+    </div>
+    <div class="card">
+      <h2>What is delivered so far</h2>
+      <ul class="tight" id="delivered"></ul>
+      <h2 style="margin-top:12px">How the numbers work</h2>
+      <ul class="tight">
+        <li>Statuses, plan counts and requirement states come from <code>.planning/</code>; actual phase dates from git commits scoped <code>(NN-…)</code>.</li>
+        <li>Spent tokens come from Claude Code transcripts (deduplicated per message), attributed to a phase by commit time. Work before the first phase commit or after the last one is not attributed to any phase.</li>
+        <li>Remaining work = phase estimate × calibration × (1 + buffer), run back to back at your weekly budget. Phase 4 can move earlier if the Auth0 research unblocks.</li>
+        <li>With one measured phase the calibration is a weak signal; it improves after each completed phase. Phase 5 stays the least certain estimate.</li>
+        <li>Items marked ✦ are proposals, not yet in <code>ROADMAP.md</code>; add them with <code>/gsd-phase</code> if you agree.</li>
+      </ul>
+    </div>
+  </section>
+
+  <details>
+    <summary>Table view (same data as the chart)</summary>
+    <table id="tbl"></table>
+  </details>
+</div>
+<div id="tip" role="tooltip"></div>
+
+<script id="roadmap-data" type="application/json">
+{
+ "generatedAt": "2026-12-20T09:42:00.273Z",
+ "asOf": "2026-12-20",
+ "origin": "2026-11-16",
+ "config": {
+  "weeklyBudgetM": {
+   "fresh": 10,
+   "all": 150
+  },
+  "bufferPct": 25,
+  "closureReserve": 0.1,
+  "defaultMetric": "fresh"
+ },
+ "lanes": {
+  "found": {
+   "name": "Security foundation",
+   "color": "var(--lane-found)"
+  },
+  "product": {
+   "name": "Lite-identical product",
+   "color": "var(--lane-product)"
+  },
+  "teams": {
+   "name": "Teams & orgs",
+   "color": "var(--lane-teams)"
+  },
+  "ai": {
+   "name": "Claude AI",
+   "color": "var(--lane-ai)"
+  },
+  "launch": {
+   "name": "Deploy & polish",
+   "color": "var(--lane-launch)"
+  },
+  "money": {
+   "name": "Monetization",
+   "color": "var(--lane-money)"
+  }
+ },
+ "baseline": [
+  "\u003cstrong>Lite (shipped):\u003c/strong> config-driven timeline, KPI dashboard, dependencies, risk, 6 themes, PNG/CSV/JSON export, schema validation, CI",
+  "\u003cstrong>SaaS prototype:\u003c/strong> Fastify + Postgres + Auth0 API, React app, projects/workspaces CRUD",
+  "\u003cstrong>Planning:\u003c/strong> 54 requirements mapped to 7 phases; research done for the risky phases"
+ ],
+ "milestones": [
+  {
+   "id": "P1",
+   "label": "Tenant-safe",
+   "what": "Isolation proven on the real request path. Prerequisite for every feature."
+  },
+  {
+   "id": "P2",
+   "label": "Lite parity",
+   "what": "SaaS view equals Lite. This is the Core Value; if everything else slips, this must be right."
+  },
+  {
+   "id": "P3",
+   "label": "Editable",
+   "what": "Editors build and maintain roadmaps in the browser; Lite configs can be imported."
+  },
+  {
+   "id": "P4",
+   "label": "Multi-org",
+   "what": "Self-serve signup, invites and roles: a real multi-tenant product."
+  },
+  {
+   "id": "P5",
+   "label": "AI edits",
+   "what": "Natural-language changes with preview, confirm, undo and a hard spend cap."
+  },
+  {
+   "id": "P7",
+   "label": "v1 hosted",
+   "what": "Full stack on docker compose with CI-proven isolation. Candidate for design-partner beta."
+  },
+  {
+   "id": "M1",
+   "label": "Can charge",
+   "what": "Stripe plans live: first revenue possible.",
+   "money": true
+  },
+  {
+   "id": "M3",
+   "label": "Launch",
+   "what": "Public launch readiness.",
+   "money": true
+  }
+ ],
+ "risks": [
+  [
+   "h",
+   "Cap/cost unknowns",
+   "AI cap and cost weights are unsourced. A shared Anthropic key without a measured cap is the main financial risk. Mitigation: meter ships with the first call; measure tokens in P5 research."
+  ],
+  [
+   "m",
+   "Pixel parity is expensive",
+   "P2 is the Core Value and needs a screenshot-diff harness. Mitigation: spike the harness before planning P2."
+  ],
+  [
+   "m",
+   "Auth0 specifics",
+   "Email claims and plan features unconfirmed; blocks invites. Mitigation: validate in a real dev tenant early."
+  ],
+  [
+   "m",
+   "Monetization is unvalidated",
+   "No pricing evidence yet. Mitigation: talk to 3-5 PMO users while P3-P5 are built; this costs no tokens."
+  ],
+  [
+   "l",
+   "Budget variance",
+   "If real weekly consumption is below the slider, every date moves right. Mitigation: the page re-forecasts from measured usage; re-run roadmap:update after each plan."
+  ]
+ ],
+ "state": {
+  "currentPhase": 3,
+  "status": "verifying",
+  "lastUpdated": "2026-12-05T07:06:44.634Z",
+  "stoppedAt": "Completed 03-19-PLAN.md"
+ },
+ "reqs": {
+  "total": 54,
+  "verified": 25,
+  "reverify": 0,
+  "gaps": 0
+ },
+ "items": [
+  {
+   "id": "P1",
+   "phase": 1,
+   "lane": "found",
+   "name": "P1 · Tenant & security foundation",
+   "tokens": 8,
+   "conf": "High",
+   "deps": "none",
+   "includes": [
+    "RLS enforced on the real request path as the NOSUPERUSER app role",
+    "Boot refusal for superuser/BYPASSRLS roles",
+    "No auto-join to seed org; dev bypass removed",
+    "Schema-only migrations, explicit seed:dev",
+    "Dates round-trip in any timezone",
+    "Compose skeleton (postgres, migrate, api)"
+   ],
+   "risks": [
+    "Verifier found gaps: SEC requirements stay open until re-verification passes",
+    "CR-01 (client abort releases the tenant client) was a tenant-isolation correctness bug"
+   ],
+   "exit": "Cross-tenant tests green as app role; abort regression tests pass; SEC-01…06 re-verified.",
+   "status": "done",
+   "stage": null,
+   "plans": [
+    {
+     "id": "01-01",
+     "done": true,
+     "text": "Tracer: a signed-JWT request runs as roadmapsnap_app in a tenant transaction (V13 policies)"
+    },
+    {
+     "id": "01-03",
+     "done": true,
+     "text": "Schema-only migrations: V7-V12 stubs, importable migrate(), fresh-install zero-rows test"
+    },
+    {
+     "id": "01-08",
+     "done": true,
+     "text": "Header bypass removed in the same commit that moves auth, projects and workspaces tests to signed JWTs; /auth/me reports orgs (wave 2)"
+    },
+    {
+     "id": "01-02",
+     "done": true,
+     "text": "Boot refusal for an unsafe role or config; transaction guarantees proven; NO_ORG from fastify.requireRole"
+    },
+    {
+     "id": "01-04",
+     "done": true,
+     "text": "Explicit seed:dev with two demo orgs; config-seed generator removed; README and .env.example"
+    },
+    {
+     "id": "01-05",
+     "done": true,
+     "text": "Routes on fastify.requireRole, no-bypass guard, cross-tenant matrix over every route, RLS catalog"
+    },
+    {
+     "id": "01-06",
+     "done": true,
+     "text": "DATE contract: ISO strings end to end, two-timezone tests in CI, SPA adapter"
+    },
+    {
+     "id": "01-07",
+     "done": true,
+     "text": "Compose skeleton (postgres, migrate job, api as app role) and dev-token CLI"
+    },
+    {
+     "id": "01-09",
+     "done": true,
+     "text": "CR-01 tracer: a client abort no longer releases the tenant client mid-handler (abort regression tests on a one-connection pool); WR-01 pool and client error listeners plus connect timeout"
+    },
+    {
+     "id": "01-10",
+     "done": true,
+     "text": "WR-06 requireRole fails closed on unknown roles; WR-08 production refuses to boot without CORS_ORIGIN; review ledger and SEC-01 traceability updated"
+    }
+   ],
+   "plansDone": 10,
+   "plansTotal": 10,
+   "roadmapTitle": "Tenant & Security Foundation",
+   "reqSummary": {
+    "total": 6,
+    "verified": 6,
+    "reverify": 0,
+    "gaps": 0,
+    "pending": 0
+   },
+   "actualStart": "2026-11-18T23:29:14.000Z",
+   "actualEnd": "2026-11-21T06:48:18.000Z",
+   "commits": 69,
+   "measured": {
+    "all": 127961789,
+    "fresh": 8132255,
+    "out": 1122751,
+    "cache": 119829534,
+    "msgs": 823
+   }
+  },
+  {
+   "id": "P2",
+   "phase": 2,
+   "lane": "product",
+   "name": "P2 · Shared core & Lite-identical view",
+   "tokens": 14,
+   "conf": "Medium",
+   "deps": "P1",
+   "includes": [
+    "packages/core shared by Lite and SaaS; app/src/lib duplicates deleted",
+    "Timeline/Gantt, KPI dashboard, dependency arrows and tooltips pixel-identical to Lite",
+    "Filters, 3/6/12-month zoom, six themes",
+    "PNG, CSV, JSON export",
+    "Node version decision, npm workspaces"
+   ],
+   "risks": [
+    "js/core is not pure today (reads CONFIG and window); refactor before move",
+    "Pixel parity needs a Playwright-in-Docker screenshot harness",
+    "Tailwind preflight vs Lite CSS isolation, html2canvas under every theme"
+   ],
+   "exit": "Same data renders identically in Lite and SaaS (screenshot diff); Lite npm test/validate/build stay green.",
+   "status": "done",
+   "stage": null,
+   "plans": [
+    {
+     "id": "02-01",
+     "done": true,
+     "text": "Tracer: npm workspaces + @roadmapsnap/core; one canonical date function in Lite tests, Lite build and app typecheck; purity guard; reserved core modules"
+    },
+    {
+     "id": "02-02",
+     "done": true,
+     "text": "Lite page composer extracted; byte-exact Lite HTML snapshots; complex fixture; characterization tests"
+    },
+    {
+     "id": "02-03",
+     "done": true,
+     "text": "CI on Node 24 and workspaces (Lite CI always runs), API image from repo root, one lockfile, docs"
+    },
+    {
+     "id": "02-04",
+     "done": true,
+     "text": "Core workflow, timeline and dependencies with Lite bindings (OQ1 derived keys)"
+    },
+    {
+     "id": "02-05",
+     "done": true,
+     "text": "Eight-theme contract (core, API, app type, guard), requirement texts, http(s)-only project links"
+    },
+    {
+     "id": "02-06",
+     "done": true,
+     "text": "Parity harness in the pinned Playwright image, Lite-vs-Lite and base-vs-HEAD (package legitimacy gate)"
+    },
+    {
+     "id": "02-07",
+     "done": true,
+     "text": "Core filters, stats and row view model with Lite bindings"
+    },
+    {
+     "id": "02-08",
+     "done": true,
+     "text": "Core CSV/JSON builders, apiToRoadmap adapter and defaults, icons and safeHttpUrl"
+    },
+    {
+     "id": "02-09",
+     "done": true,
+     "text": "All theme CSS into packages/tokens, dark class alias removed, chrome tokens, self-hosted DM Sans"
+    },
+    {
+     "id": "02-10",
+     "done": true,
+     "text": "Core page, dashboard and filter-bar models plus view-state transitions; Lite renders from them"
+    },
+    {
+     "id": "02-11",
+     "done": true,
+     "text": "Core timeline model and dependency-arrow computation; Lite renders from them"
+    },
+    {
+     "id": "02-12",
+     "done": true,
+     "text": "React Lite components I: golden harness, view-state hook, dashboard, filter bar"
+    },
+    {
+     "id": "02-13",
+     "done": true,
+     "text": "React Lite components II: timeline grid and dependency arrows"
+    },
+    {
+     "id": "02-17",
+     "done": true,
+     "text": "Early React-vs-Lite pixel check (parity-mode preview, both fixtures); export controls and footers"
+    },
+    {
+     "id": "02-14",
+     "done": true,
+     "text": "SaaS page on live data through apiToRoadmap, first full-area pixel check, theme persistence, page states"
+    },
+    {
+     "id": "02-15",
+     "done": true,
+     "text": "SaaS header, account menu and projects dialog; dialog copy; pre-paint theme; Tailwind preflight off; AppShell/ThemeToggle/themeStorage removed"
+    },
+    {
+     "id": "02-18",
+     "done": true,
+     "text": "Superseded React views and the six duplicated app lib modules deleted (CORE-02)"
+    },
+    {
+     "id": "02-16",
+     "done": true,
+     "text": "Lite-vs-SaaS parity matrix, interactions and PNG smoke; always-run Parity CI gate; CORE-02 guard; docs"
+    }
+   ],
+   "plansDone": 18,
+   "plansTotal": 18,
+   "roadmapTitle": "Shared Core & Lite-Identical View",
+   "reqSummary": {
+    "total": 9,
+    "verified": 9,
+    "reverify": 0,
+    "gaps": 0,
+    "pending": 0
+   },
+   "actualStart": "2026-11-21T07:11:11.000Z",
+   "actualEnd": "2026-11-27T21:04:56.000Z",
+   "commits": 123,
+   "measured": {
+    "all": 289333517,
+    "fresh": 10304555,
+    "out": 1843157,
+    "cache": 279028962,
+    "msgs": 1673
+   }
+  },
+  {
+   "id": "P3",
+   "phase": 3,
+   "lane": "product",
+   "name": "P3 · Change engine, editing & Lite import",
+   "tokens": 18,
+   "conf": "Medium",
+   "deps": "P2",
+   "includes": [
+    "Side-panel CRUD for tasks, groups (first-class table), milestone dates",
+    "Dependency picker with cycle rejection, drag milestone dates",
+    "Undo toast, optimistic concurrency (\"refresh\" on conflict)",
+    "Viewer read-only, API rejects viewer writes",
+    "Upload Lite config.js: preview + validation, never executed"
+   ],
+   "risks": [
+    "Largest phase; the ops vocabulary designed here is reused by all AI work",
+    "Import must never eval (acorn literal-only parser, malicious-fixture test)",
+    "Where WORKFLOW/ENTITY_LABELS live in the schema is still open"
+   ],
+   "exit": "An editor can build a roadmap from scratch or import a Lite config that renders identically.",
+   "status": "active",
+   "stage": "verifying",
+   "plans": [
+    {
+     "id": "03-01",
+     "done": true,
+     "text": "Tracer: op vocabulary (D-22), edit model and applyOps for deliverables and milestone dates with versions, warnings and inverses"
+    },
+    {
+     "id": "03-02",
+     "done": true,
+     "text": "V14 groups table, item versions, dependency order, change-set audit; local test-DB wrapper; group-aware test helpers"
+    },
+    {
+     "id": "03-03",
+     "done": true,
+     "text": "API image and CI ship core, the config schema, acorn and ajv"
+    },
+    {
+     "id": "03-04",
+     "done": true,
+     "text": "Core positionToDate, milestone marker keys and entityNouns"
+    },
+    {
+     "id": "03-05",
+     "done": true,
+     "text": "Dependency ops with milestone-level cycle detection, group ops, adapter reads groups and non-filterable settings"
+    },
+    {
+     "id": "03-06",
+     "done": true,
+     "text": "Change engine and POST /workspaces/:id/changesets (lock, versions, 409, audit, inverse)"
+    },
+    {
+     "id": "03-07",
+     "done": true,
+     "text": "GET returns the engine snapshot; groups, cycles and delete undo through the DB; seeds, payload helper and adapter on groups"
+    },
+    {
+     "id": "03-08",
+     "done": true,
+     "text": "Import core: validateConfig in core, fromLiteConfig/buildLiteImport, Lite-HTML round trip"
+    },
+    {
+     "id": "03-09",
+     "done": true,
+     "text": "Side panel tracer (edit and add modes), change-set client and ApiError codes, editor-only Lite-area behavior"
+    },
+    {
+     "id": "03-10",
+     "done": true,
+     "text": "Project write routes retired (D-23); V15 drops group_name; Phase 2 review triage"
+    },
+    {
+     "id": "03-11",
+     "done": true,
+     "text": "Header roles and View only badge, interim modals removed, attribute-only Lite affordances"
+    },
+    {
+     "id": "03-12",
+     "done": true,
+     "text": "Complete deliverable panel: milestones, details, add mode, validation, conflict/deleted/forbidden banners, danger-text token"
+    },
+    {
+     "id": "03-13",
+     "done": true,
+     "text": "Import API: literal-only acorn evaluator, preview and confirm routes, malicious fixtures, no-exec guard"
+    },
+    {
+     "id": "03-14",
+     "done": true,
+     "text": "Undo toast, ConfirmDialog and deliverable delete with full restore"
+    },
+    {
+     "id": "03-15",
+     "done": true,
+     "text": "Dependency picker with From/To milestones and inline loop detection"
+    },
+    {
+     "id": "03-16",
+     "done": true,
+     "text": "Groups dialog (add, rename, reorder, delete) and All deliverables dialog"
+    },
+    {
+     "id": "03-17",
+     "done": true,
+     "text": "Milestone drag with live tooltip, optimistic drop, rollback and undo"
+    },
+    {
+     "id": "03-18",
+     "done": true,
+     "text": "Import dialog: report, Lite-identical preview, create workspace"
+    },
+    {
+     "id": "03-19",
+     "done": true,
+     "text": "Parity: import previews vs Lite (frozen today), viewer and editor matrix, real drag and panel checks"
+    }
+   ],
+   "plansDone": 19,
+   "plansTotal": 19,
+   "roadmapTitle": "Change Engine, Manual Editing & Lite Import",
+   "reqSummary": {
+    "total": 10,
+    "verified": 10,
+    "reverify": 0,
+    "gaps": 0,
+    "pending": 0
+   },
+   "actualStart": "2026-11-27T21:58:40.000Z",
+   "actualEnd": "2026-12-05T18:35:26.000Z",
+   "commits": 127,
+   "measured": {
+    "all": 287345162,
+    "fresh": 10838587,
+    "out": 2037618,
+    "cache": 276506575,
+    "msgs": 1578
+   }
+  },
+  {
+   "id": "P4",
+   "phase": 4,
+   "lane": "teams",
+   "name": "P4 · Signup, organizations & invites",
+   "tokens": 9,
+   "conf": "Medium",
+   "deps": "P1 (can start earlier)",
+   "includes": [
+    "Auth0 signup creates own org, no duplicates on re-login",
+    "Email invites over SMTP (Mailpit in dev), 7-day expiry, resend/revoke",
+    "Invitee joins only the inviting org, verified email must match",
+    "Role changes, last-admin protection, org switcher"
+   ],
+   "risks": [
+    "Auth0 tokens may lack email/email_verified; needs Action or /userinfo, check in a real tenant",
+    "Invite-accept policy under FORCE RLS needs a spike",
+    "Must land before P5: the AI quota row is created at org provisioning"
+   ],
+   "exit": "A stranger can sign up, invite a teammate, and see only their own org.",
+   "status": "planned",
+   "stage": null,
+   "plans": [],
+   "plansDone": 0,
+   "plansTotal": null,
+   "roadmapTitle": "Signup, Organizations & Invites",
+   "reqSummary": {
+    "total": 6,
+    "verified": 0,
+    "reverify": 0,
+    "gaps": 0,
+    "pending": 6
+   },
+   "measured": {
+    "all": 0,
+    "fresh": 0,
+    "out": 0,
+    "cache": 0,
+    "msgs": 0
+   }
+  },
+  {
+   "id": "P5",
+   "phase": 5,
+   "lane": "ai",
+   "name": "P5 · AI usage limits & natural-language edits",
+   "tokens": 16,
+   "conf": "Low",
+   "deps": "P3, P4",
+   "includes": [
+    "\"Add task X in group Y depending on A, B, C\" becomes a proposed change set",
+    "Diff (added/changed/removed), impact preview, ghost overlay on timeline",
+    "Ambiguous names block confirm; atomic apply; stale proposals rejected; one-step undo",
+    "Hard monthly per-org cap enforced atomically before every call; 80% / 100% meter",
+    "Per-user rate limit, input-size limits, key only in server env"
+   ],
+   "risks": [
+    "Default cap, cost weights and Opus-vs-Sonnet per job are unsourced; measure real tokens first",
+    "Structured-output behaviour (beta flags) must be re-verified at build time",
+    "Shared API key: metering must ship with the first Claude call, never after"
+   ],
+   "exit": "Editor applies an AI change safely; org hits cap and manual editing keeps working.",
+   "status": "planned",
+   "stage": null,
+   "plans": [],
+   "plansDone": 0,
+   "plansTotal": null,
+   "roadmapTitle": "AI Usage Limits & Natural-Language Edits",
+   "reqSummary": {
+    "total": 12,
+    "verified": 0,
+    "reverify": 0,
+    "gaps": 0,
+    "pending": 12
+   },
+   "measured": {
+    "all": 0,
+    "fresh": 0,
+    "out": 0,
+    "cache": 0,
+    "msgs": 0
+   }
+  },
+  {
+   "id": "P6",
+   "phase": 6,
+   "lane": "ai",
+   "name": "P6 · AI roadmap generation & guided onboarding",
+   "tokens": 8,
+   "conf": "Medium",
+   "deps": "P5, P3",
+   "includes": [
+    "Create a roadmap from a prompt, pasted document, or CSV/XLSX/markdown upload",
+    "Preview with inferred values flagged; nothing created until confirm",
+    "Guided empty state: create with AI, import Lite config, or start blank"
+   ],
+   "risks": [
+    "XLSX parsing (zip-bomb behaviour) needs a spot-check",
+    "Generation shares the org AI meter; poor first outputs hurt activation"
+   ],
+   "exit": "New org reaches a populated roadmap in one sitting via any of three paths.",
+   "status": "planned",
+   "stage": null,
+   "plans": [],
+   "plansDone": 0,
+   "plansTotal": null,
+   "roadmapTitle": "AI Roadmap Generation & Guided Onboarding",
+   "reqSummary": {
+    "total": 5,
+    "verified": 0,
+    "reverify": 0,
+    "gaps": 0,
+    "pending": 5
+   },
+   "measured": {
+    "all": 0,
+    "fresh": 0,
+    "out": 0,
+    "cache": 0,
+    "msgs": 0
+   }
+  },
+  {
+   "id": "P7",
+   "phase": 7,
+   "lane": "launch",
+   "name": "P7 · Compose deployment & hosted hardening",
+   "tokens": 8,
+   "conf": "Medium",
+   "deps": "P6",
+   "includes": [
+    "docker compose up: postgres, migrate, api, web (nginx + SPA + /api)",
+    "Runtime SPA config, secrets from env, no hard-coded passwords",
+    "Real health/readiness, structured redacted logs",
+    "CI smoke test: two-org isolation through nginx",
+    "helmet, rate limits, AI circuit breaker, Anthropic spend limit"
+   ],
+   "risks": [
+    "TLS front end for Auth0 https callbacks is undecided",
+    "Secrets handling depends on the target host, not yet chosen"
+   ],
+   "exit": "Fresh clone + .env.example = working hosted stack; CI proves isolation.",
+   "status": "planned",
+   "stage": null,
+   "plans": [],
+   "plansDone": 0,
+   "plansTotal": null,
+   "roadmapTitle": "Compose Deployment & Hosted Hardening",
+   "reqSummary": {
+    "total": 6,
+    "verified": 0,
+    "reverify": 0,
+    "gaps": 0,
+    "pending": 6
+   },
+   "measured": {
+    "all": 0,
+    "fresh": 0,
+    "out": 0,
+    "cache": 0,
+    "msgs": 0
+   }
+  },
+  {
+   "id": "C1",
+   "phase": null,
+   "lane": "launch",
+   "name": "Clean-up & polish sprint",
+   "tokens": 4,
+   "conf": "Medium",
+   "deps": "P7",
+   "includes": [
+    "Remove dormant code (dependencyWorker, stale docs and sample configs)",
+    "Update AGENTS.md/docs once duplicate-fix rule is gone",
+    "UX polish pass on the SaaS app: empty, loading, error states",
+    "Accessibility and performance pass"
+   ],
+   "reqs": "none (proposed)",
+   "risks": [
+    "Scope creep: timebox to the budget"
+   ],
+   "exit": "No known dead code; first-run experience reviewed end to end.",
+   "status": "proposed"
+  },
+  {
+   "id": "M1",
+   "phase": null,
+   "lane": "money",
+   "name": "Billing & plans (Stripe)",
+   "tokens": 10,
+   "conf": "Low",
+   "deps": "P7",
+   "includes": [
+    "Free (Lite, self-hosted) vs paid hosted plans per org",
+    "Stripe Checkout + customer portal + webhooks",
+    "Plan entitlements in the API (seats, roadmaps, AI quota)",
+    "Trial and downgrade behaviour"
+   ],
+   "reqs": "BILL-01 (v2 backlog)",
+   "risks": [
+    "Pricing is a hypothesis; validate with 3-5 design-partner teams before building much",
+    "Tax/VAT, invoices and refunds add scope; use Stripe-managed features"
+   ],
+   "exit": "A team can subscribe, upgrade, cancel, and entitlements follow.",
+   "status": "proposed"
+  },
+  {
+   "id": "M2",
+   "phase": null,
+   "lane": "money",
+   "name": "Plan-tied AI limits & top-ups",
+   "tokens": 6,
+   "conf": "Low",
+   "deps": "M1, P5",
+   "includes": [
+    "Per-plan monthly AI cap replaces the flat default",
+    "Top-up packs, usage meter upsell at 80%/100%",
+    "Margin dashboard: AI cost vs revenue per org"
+   ],
+   "reqs": "BILL-02 (v2 backlog)",
+   "risks": [
+    "AI unit economics unknown until P5 measures real cost per edit"
+   ],
+   "exit": "AI spend per org is bounded by what that org pays.",
+   "status": "proposed"
+  },
+  {
+   "id": "M3",
+   "phase": null,
+   "lane": "money",
+   "name": "Go-to-market readiness",
+   "tokens": 6,
+   "conf": "Low",
+   "deps": "M1",
+   "includes": [
+    "Landing + pricing page, Lite → SaaS upgrade path",
+    "Terms, privacy, data-processing wording",
+    "Product analytics for activation and conversion",
+    "Support inbox and status page"
+   ],
+   "reqs": "none (proposed)",
+   "risks": [
+    "Legal text needs a human review",
+    "Distribution matters more than features: plan outreach in parallel, it does not use tokens"
+   ],
+   "exit": "First paying customer can find, trust, buy and get support.",
+   "status": "proposed"
+  }
+ ],
+ "tokens": {
+  "available": true,
+  "files": 122,
+  "records": 8920,
+  "uniqueMessages": 4261,
+  "phases": {
+   "1": {
+    "all": 127961789,
+    "fresh": 8132255,
+    "out": 1122751,
+    "cache": 119829534,
+    "msgs": 823
+   },
+   "2": {
+    "all": 289333517,
+    "fresh": 10304555,
+    "out": 1843157,
+    "cache": 279028962,
+    "msgs": 1673
+   },
+   "3": {
+    "all": 287345162,
+    "fresh": 10838587,
+    "out": 2037618,
+    "cache": 276506575,
+    "msgs": 1578
+   }
+  },
+  "init": {
+   "all": 19612798,
+   "fresh": 1872806,
+   "out": 328078,
+   "cache": 17739992,
+   "msgs": 186
+  },
+  "after": {
+   "all": 373488,
+   "fresh": 1457,
+   "out": 1099,
+   "cache": 372031,
+   "msgs": 1
+  },
+  "total": {
+   "all": 724626754,
+   "fresh": 31149660,
+   "out": 5332703,
+   "cache": 693477094,
+   "msgs": 4261
+  },
+  "weeks": [
+   {
+    "week": 0,
+    "start": "2026-11-16",
+    "all": 229311621,
+    "fresh": 13921205,
+    "out": 2082982,
+    "cache": 215390416,
+    "msgs": 1347
+   },
+   {
+    "week": 1,
+    "start": "2026-11-23",
+    "all": 381414163,
+    "fresh": 13307880,
+    "out": 2537672,
+    "cache": 368106283,
+    "msgs": 2259
+   },
+   {
+    "week": 2,
+    "start": "2026-11-30",
+    "all": 110772751,
+    "fresh": 3470417,
+    "out": 652373,
+    "cache": 107302334,
+    "msgs": 606
+   }
+  ]
+ }
+}
+</script>
+<script>
+// ---------- data (generated by `npm run roadmap:update`) ----------
+const DATA = JSON.parse(document.getElementById('roadmap-data').textContent);
+const DAY = 864e5;
+const ymdDate = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const ORIGIN = ymdDate(DATA.origin);
+const TODAY = ymdDate(DATA.asOf);
+const LANES = DATA.lanes;
+const CFG = DATA.config;
+const STATUS = { done: ['✓', 'Done'], active: ['◔', 'In progress'], planned: ['○', 'Planned'], proposed: ['✦', 'Proposed (not in ROADMAP.md yet)'] };
+const METRICS = {
+  fresh: { label: 'fresh input + output', min: 1, max: 40, step: 1 },
+  all: { label: 'all processed, incl. cache reads', min: 20, max: 400, step: 10 },
+};
+const HAS_TOKENS = !!(DATA.tokens && DATA.tokens.available);
+
+// ---------- helpers ----------
+const $ = (s) => document.querySelector(s);
+const wk = (d) => (d - ORIGIN) / (7 * DAY);
+const dateAt = (w) => new Date(ORIGIN.getTime() + w * 7 * DAY);
+const fmtDate = (w) => dateAt(w).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+const fmtShort = (w) => dateAt(w).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+const li = (a) => '<ul>' + a.map((x) => '<li>' + x + '</li>').join('') + '</ul>';
+const tip = $('#tip');
+const metric = () => $('#metric').value;
+const M = (n) => (n / 1e6);
+
+function measuredM(it) { return it.measured ? M(it.measured[metric()]) : 0; }
+
+function calibration() {
+  if (!HAS_TOKENS || !$('#calib').checked) return null;
+  let m = 0, e = 0, n = 0;
+  for (const it of DATA.items) {
+    if (it.phase == null || !(it.plansTotal > 0)) continue;
+    const f = it.status === 'done' ? 1 : it.plansDone / it.plansTotal;
+    const mm = measuredM(it);
+    if (f > 0 && mm > 0) { m += mm; e += it.tokens * f; n++; }
+  }
+  if (!(e > 0)) return null;
+  const raw = m / e;
+  return { raw, factor: Math.min(50, Math.max(0.1, raw)), n };
+}
+
+function schedule() {
+  const budget = +$('#budget').value;
+  const buf = +$('#buffer').value / 100;
+  const money = $('#money').checked;
+  const cal = calibration();
+  const factor = cal ? cal.factor : 1;
+  const todayW = wk(TODAY);
+  let cursor = todayW;
+  const items = [];
+  for (const it of DATA.items) {
+    if (!money && it.lane === 'money') continue;
+    const o = { ...it, remTokens: 0, eff: 0, fStart: null };
+    const aStart = it.actualStart ? wk(new Date(it.actualStart)) : null;
+    if (it.status === 'done') {
+      o.start = aStart ?? todayW;
+      o.end = it.actualEnd ? wk(new Date(it.actualEnd)) : todayW;
+    } else {
+      let rem = it.tokens;
+      if (it.status === 'active' && it.plansTotal > 0) {
+        const f = it.plansDone / it.plansTotal;
+        rem = f >= 1 ? it.tokens * CFG.closureReserve : it.tokens * (1 - f);
+      }
+      o.remTokens = rem * factor;
+      o.eff = o.remTokens * (1 + buf);
+      o.fStart = cursor;
+      o.start = it.status === 'active' && aStart != null ? aStart : cursor;
+      o.end = cursor + o.eff / budget;
+      cursor = o.end;
+    }
+    items.push(o);
+  }
+  return { items, budget, buf, end: Math.max(cursor, todayW), cal, todayW };
+}
+
+function reqText(it) {
+  const r = it.reqSummary;
+  if (!r) return it.reqs || '—';
+  const parts = [`${r.verified}/${r.total} verified`];
+  if (r.reverify) parts.push(`${r.reverify} awaiting re-verification`);
+  if (r.gaps) parts.push(`${r.gaps} with gaps`);
+  if (r.pending) parts.push(`${r.pending} not started`);
+  return parts.join(', ');
+}
+
+function tipHtml(it, s) {
+  const st = STATUS[it.status];
+  const mx = metric();
+  let when = `<b>${fmtDate(it.start)}</b> → <b>${fmtDate(it.end)}</b> (${(it.end - it.start).toFixed(1)} wk)`;
+  if (it.status === 'done') when += ' · actual';
+  else if (it.actualStart) when = `Started <b>${fmtDate(it.start)}</b> (actual) → forecast finish <b>${fmtDate(it.end)}</b>`;
+  let tok;
+  if (it.status === 'done') tok = `Measured: <b>${measuredM(it).toFixed(1)}M</b> (${METRICS[mx].label})`;
+  else {
+    tok = `Estimate ${it.tokens}M total · remaining ${it.remTokens.toFixed(1)}M${s.cal ? ` (calibrated ×${s.cal.factor.toFixed(2)})` : ''} + buffer = <b>${it.eff.toFixed(1)}M</b>`;
+    if (it.measured && measuredM(it) > 0) tok += `<br>Spent so far: <b>${measuredM(it).toFixed(1)}M</b>`;
+  }
+  let plans = '';
+  if (it.plans && it.plans.length) {
+    plans = `<b class="k">Plans (${it.plansDone}/${it.plansTotal})${it.stage ? ' · stage: ' + it.stage : ''}</b>` + li(it.plans.map((p) => `${p.done ? '✓' : '○'} ${p.id} ${p.text.length > 90 ? p.text.slice(0, 88) + '…' : p.text}`));
+  }
+  return `<h3>${it.name}</h3>
+    <div class="meta"><span class="badge">${st[0]} ${st[1]}</span><span class="badge">${LANES[it.lane].name}</span><span class="badge">Confidence: ${it.conf}</span></div>
+    <div>${when}</div>
+    <div>${tok} · depends on: ${it.deps}</div>
+    ${plans}
+    <b class="k">Includes</b>${li(it.includes)}
+    <b class="k">Requirements</b><div>${reqText(it)}</div>
+    <b class="k">Risks</b>${li(it.risks)}
+    <b class="k">Exit criteria</b><div>${it.exit}</div>`;
+}
+
+function showTip(html, x, y) {
+  tip.innerHTML = html; tip.style.display = 'block';
+  const r = tip.getBoundingClientRect();
+  let left = x + 16, top = y + 16;
+  if (left + r.width > innerWidth - 8) left = Math.max(8, x - r.width - 16);
+  if (top + r.height > innerHeight - 8) top = Math.max(8, innerHeight - r.height - 8);
+  tip.style.left = left + 'px'; tip.style.top = top + 'px';
+}
+const hideTip = () => { tip.style.display = 'none'; };
+function bind(el, html) {
+  el.addEventListener('mousemove', (e) => showTip(html, e.clientX, e.clientY));
+  el.addEventListener('mouseleave', hideTip);
+  el.addEventListener('focus', () => { const r = el.getBoundingClientRect(); showTip(html, r.left, r.bottom); });
+  el.addEventListener('blur', hideTip);
+}
+
+// ---------- render ----------
+function render() {
+  const s = schedule();
+  const { items, budget, buf, cal, todayW } = s;
+  const mx = metric();
+  $('#budgetOut').textContent = budget + 'M / wk';
+  $('#bufferOut').textContent = '+' + Math.round(buf * 100) + '%';
+  $('#calibNote').textContent = !HAS_TOKENS ? 'no transcripts found: using raw estimates'
+    : cal ? `Remaining estimates ×${cal.factor.toFixed(2)} (measured ÷ estimated over ${cal.n} phase${cal.n > 1 ? 's' : ''}${cal.raw !== cal.factor ? ', clamped' : ''})`
+      : 'calibration off: raw estimates';
+
+  const byId = Object.fromEntries(items.map((i) => [i.id, i]));
+  const phaseItems = items.filter((i) => i.phase != null);
+  const doneCount = phaseItems.filter((i) => i.status === 'done').length;
+  const cur = phaseItems.find((i) => i.status === 'active');
+  const v1 = byId.P7;
+  const charge = byId.M1;
+  const remaining = items.reduce((a, i) => a + i.eff, 0);
+  const spentPhases = items.reduce((a, i) => a + measuredM(i), 0);
+  const spentAll = HAS_TOKENS ? M(DATA.tokens.total[mx]) : 0;
+  const pct = HAS_TOKENS && spentPhases + remaining > 0 ? Math.round((spentPhases / (spentPhases + remaining / (1 + buf))) * 100) : null;
+  const wkNow = Math.floor(todayW);
+  const thisWeek = HAS_TOKENS ? (DATA.tokens.weeks.find((w) => w.week === wkNow) || { [mx]: 0 })[mx] / 1e6 : null;
+  const rq = DATA.reqs;
+
+  $('#kpis').innerHTML = [
+    [`${doneCount} / ${phaseItems.length}`, 'phases complete', cur ? `${cur.id}: ${cur.plansDone}/${cur.plansTotal} plans${cur.stage ? ', ' + cur.stage : ''}` : 'none in progress'],
+    [`${rq.verified} / ${rq.total}`, 'v1 requirements verified', `${rq.reverify} awaiting re-verification · ${rq.gaps} with gaps`],
+    [HAS_TOKENS ? `${spentAll.toFixed(0)}M` : 'n/a', 'tokens spent so far (measured)', HAS_TOKENS ? `${mx === 'fresh' ? 'fresh + output' : 'incl. cache'} · this week ${thisWeek.toFixed(1)}M of ${budget}M${pct != null ? ' · ≈ ' + pct + '% of program' : ''}` : 'run roadmap:update with transcripts'],
+    [fmtDate(v1.end), 'projected v1 hosted', `${(v1.end - todayW).toFixed(1)} weeks from today`],
+    [charge ? fmtDate(charge.end) : 'n/a', 'projected "can charge"', charge ? 'billing live (after clean-up sprint)' : 'monetization track off'],
+    [remaining.toFixed(0) + 'M', 'tokens still needed (forecast)', `incl. ${Math.round(buf * 100)}% buffer · ${(remaining / budget).toFixed(1)} weeks at ${budget}M`],
+  ].map(([v, l, n]) => `<div class="card kpi"><div class="v">${v}</div><div class="l">${l}</div><div class="n">${n}</div></div>`).join('');
+
+  $('#legend').innerHTML = Object.values(LANES).map((l) => `<span><i class="sw" style="background:${l.color}"></i>${l.name}</span>`).join('')
+    + '<span>✓ done · ◔ in progress · ○ planned · ✦ proposed (striped bar)</span><span><i class="sw" style="background:var(--text-muted)"></i>measured usage</span><span style="color:var(--crit)">▍ today</span>';
+
+  // gantt geometry
+  const weeks = Math.ceil(s.end) + 1;
+  const LBL = 350, W = Math.max(64, Math.min(96, Math.floor(900 / weeks)));
+  const px = (w) => w * W;
+  const total = LBL + weeks * W;
+  const g = $('#gantt');
+  g.style.width = total + 'px';
+  const cols = `${LBL}px ${weeks * W}px`;
+  const grid = Array.from({ length: weeks + 1 }, (_, i) => `<i class="gridline" style="left:${px(i)}px"></i>`).join('');
+  const todayX = px(todayW);
+
+  let h = `<div class="row head" style="grid-template-columns:${cols}"><div class="rl"><strong>Week of</strong></div><div class="track">${grid}`;
+  for (let i = 0; i < weeks; i++) h += `<span class="wk" style="left:${px(i)}px">${fmtShort(i)}</span>`;
+  h += `<i class="today" style="left:${todayX}px"></i></div></div>`;
+
+  h += `<div class="row" style="grid-template-columns:${cols};height:46px"><div class="rl"><strong>Key milestones</strong></div><div class="track">${grid}<i class="today" style="left:${todayX}px"></i>`;
+  const msList = DATA.milestones.filter((m) => byId[m.id]);
+  msList.forEach((m, i) => {
+    const it = byId[m.id];
+    const x = px(it.end);
+    const color = it.status === 'done' ? 'var(--good)' : m.money ? 'var(--lane-money)' : 'var(--text-primary)';
+    h += `<button class="ms" data-ms="${i}" style="left:${x - 8}px;background:${color}" aria-label="${m.label}"></button><span class="mslbl" style="left:${x}px">${m.label}</span>`;
+  });
+  h += `</div></div>`;
+
+  items.forEach((it, i) => {
+    const st = STATUS[it.status];
+    const color = LANES[it.lane].color;
+    h += `<div class="row" style="grid-template-columns:${cols}"><div class="rl" title="${it.name}"><span class="st" aria-label="${st[1]}">${st[0]}</span><span>${it.name}</span></div><div class="track">${grid}<i class="today" style="left:${todayX}px"></i>`;
+    if (it.status === 'active' && it.actualStart) {
+      h += `<div class="bar donepart" style="left:${px(it.start)}px;width:${Math.max(0, px(todayW - it.start))}px;background:${color};pointer-events:none"></div>`;
+    }
+    const bs = it.status === 'active' ? it.fStart : it.start;
+    const be = it.end;
+    h += `<button class="bar ${it.status === 'proposed' ? 'proposed' : ''}" data-i="${i}" style="left:${px(bs)}px;width:${Math.max(8, px(be - bs))}px;background:${color}" aria-label="${it.name}"></button>`;
+    h += `</div></div>`;
+  });
+  g.innerHTML = h;
+  g.querySelectorAll('.bar[data-i]').forEach((b) => bind(b, tipHtml(items[+b.dataset.i], s)));
+  g.querySelectorAll('.ms').forEach((b) => {
+    const m = msList[+b.dataset.ms]; const it = byId[m.id];
+    bind(b, `<h3>◆ ${m.label}</h3><div class="meta">Milestone · ${fmtDate(it.end)}${it.status === 'done' ? ' · reached' : ''}</div><div>${m.what}</div><b class="k">Reached when</b><div>${it.exit}</div>`);
+  });
+
+  // weekly chart: measured usage (grey) + forecast by item (lane colour)
+  const measuredByWeek = {};
+  if (HAS_TOKENS) for (const w of DATA.tokens.weeks) measuredByWeek[w.week] = w[mx] / 1e6;
+  const stack = [];
+  let maxStack = budget;
+  for (let w = 0; w < weeks; w++) {
+    const segs = [];
+    for (const it of items) {
+      if (it.status === 'done') continue;
+      const from = Math.max(it.fStart, w, todayW), to = Math.min(it.end, w + 1);
+      const ov = Math.max(0, to - from);
+      if (ov > 0.001) segs.push({ it, ov, tokens: ov * budget });
+    }
+    const meas = measuredByWeek[w] || 0;
+    stack.push({ meas, segs });
+    maxStack = Math.max(maxStack, meas + segs.reduce((a, x) => a + x.tokens, 0));
+  }
+  const wc = $('#wchart');
+  const H = 100, TOP = 130 - 18;
+  wc.style.width = total + 'px';
+  const yOf = (v) => (v / maxStack) * H;
+  let c = `<div class="budgetline" style="left:${LBL}px;top:${TOP - yOf(budget)}px"></div><div class="budgetlbl" style="top:${TOP - yOf(budget)}px">allowance ${budget}M / wk</div>`;
+  stack.forEach((col, w) => {
+    let seg = '';
+    for (const x of col.segs) seg += `<div class="wseg" data-w="${w}" data-id="${x.it.id}" tabindex="0" style="height:${Math.max(2, yOf(x.tokens))}px;background:${LANES[x.it.lane].color}"></div>`;
+    if (col.meas > 0.001) seg = `<div class="wseg meas" data-w="${w}" tabindex="0" style="height:${Math.max(2, yOf(col.meas))}px;background:var(--text-muted)"></div>` + seg;
+    c += `<div class="wcol" style="left:${LBL + px(w) + 6}px;width:${W - 12}px">${seg}</div><div class="wlbl" style="left:${LBL + px(w)}px;width:${W}px">${fmtShort(w)}</div>`;
+  });
+  c += `<div style="position:absolute;left:0;bottom:20px;font-size:12px;color:var(--text-secondary)">${METRICS[mx].label}<br>per week · grey = measured</div>`;
+  wc.innerHTML = c;
+  wc.querySelectorAll('.wseg').forEach((e) => {
+    const w = +e.dataset.w;
+    if (e.classList.contains('meas')) {
+      const wkRec = HAS_TOKENS ? DATA.tokens.weeks.find((x) => x.week === w) : null;
+      bind(e, `<h3>Measured usage</h3><div class="meta">Week of ${fmtDate(w)}</div><div><b>${(stack[w].meas).toFixed(1)}M</b> (${METRICS[mx].label}) of your ${budget}M allowance.</div>${wkRec ? `<div>${(wkRec.fresh / 1e6).toFixed(1)}M fresh + output · ${(wkRec.cache / 1e6).toFixed(0)}M cache reads · ${wkRec.msgs} model calls</div>` : ''}`);
+    } else {
+      const it = byId[e.dataset.id];
+      const x = stack[w].segs.find((q) => q.it.id === it.id);
+      bind(e, `<h3>${it.name}</h3><div class="meta">Forecast · week of ${fmtDate(w)}</div><div><b>${x.tokens.toFixed(1)}M</b> of the ${budget}M allowance goes here this week (${Math.round(x.ov * 100)}%).</div>`);
+    }
+  });
+
+  // table view
+  $('#tbl').innerHTML = '<tr><th>Item</th><th>Status</th><th>Start</th><th>End</th><th>Measured (M)</th><th>Forecast remaining incl. buffer (M)</th><th>Confidence</th><th>Requirements</th></tr>'
+    + items.map((i) => `<tr><td>${i.name}</td><td>${STATUS[i.status][1]}</td><td>${fmtDate(i.start)}</td><td>${fmtDate(i.end)}</td><td>${i.measured ? measuredM(i).toFixed(1) : '—'}</td><td>${i.eff ? i.eff.toFixed(1) : '—'}</td><td>${i.conf}</td><td>${reqText(i)}</td></tr>`).join('');
+
+  // risks (static + derived from live status)
+  const dyn = [];
+  if (rq.gaps + rq.reverify > 0) dyn.push(['h', 'Open verification gaps', `${rq.gaps} requirement(s) still flagged "gaps found" and ${rq.reverify} awaiting re-verification. Mitigation: run the phase verification before starting the next phase.`]);
+  if (cal && (cal.raw > 1.5 || cal.raw < 0.67)) dyn.push(['m', 'Estimates were off', `Measured usage was ×${cal.raw.toFixed(2)} of the estimate for finished work, so remaining phases were scaled by ×${cal.factor.toFixed(2)}. Re-check after the next phase.`]);
+  $('#risks').innerHTML = [...dyn, ...DATA.risks].map(([sv, t, d]) => `<div class="risk"><span class="sev ${sv}">${sv === 'h' ? '▲ High' : sv === 'm' ? '◆ Med' : '● Low'}</span><div><strong>${t}.</strong> ${d}</div></div>`).join('');
+}
+
+function setupControls() {
+  const mSel = $('#metric');
+  mSel.value = CFG.defaultMetric || 'fresh';
+  if (!HAS_TOKENS) { mSel.disabled = true; $('#calib').checked = false; $('#calib').disabled = true; }
+  const apply = () => {
+    const mt = METRICS[mSel.value], b = $('#budget');
+    b.min = mt.min; b.max = mt.max; b.step = mt.step; b.value = CFG.weeklyBudgetM[mSel.value];
+  };
+  apply();
+  $('#buffer').value = CFG.bufferPct;
+  mSel.addEventListener('change', () => { apply(); render(); });
+  ['budget', 'buffer', 'money', 'calib'].forEach((id) => $('#' + id).addEventListener('input', render));
+}
+
+$('#asof').textContent = TODAY.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+$('#gen').textContent = new Date(DATA.generatedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+$('#delivered').innerHTML = [
+  ...DATA.baseline,
+  ...DATA.items.filter((i) => i.phase != null && i.plansDone > 0).map((i) => `<strong>${i.id} — ${i.plansDone}/${i.plansTotal} plans executed${i.status === 'done' ? ' (complete)' : ''}:</strong> ` + 'hover its bar for the plan list.'),
+].map((x) => `<li>${x}</li>`).join('');
+setupControls();
+render();
+</script>
+</body>
+</html>

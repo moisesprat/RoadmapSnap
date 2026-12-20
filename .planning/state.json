@@ -1,0 +1,48 @@
+{
+  "contract": "1.0.0",
+  "flavor": "core",
+  "milestone": null,
+  "phases": [
+    {
+      "number": "1",
+      "name": "Tenant & Security Foundation",
+      "status": "complete"
+    },
+    {
+      "number": "2",
+      "name": "Shared Core & Lite-Identical View",
+      "status": "complete"
+    },
+    {
+      "number": "3",
+      "name": "Change Engine, Manual Editing & Lite Import",
+      "status": "complete"
+    },
+    {
+      "number": "4",
+      "name": "Signup, Organizations & Invites",
+      "status": "pending"
+    },
+    {
+      "number": "5",
+      "name": "AI Usage Limits & Natural-Language Edits",
+      "status": "pending"
+    },
+    {
+      "number": "6",
+      "name": "AI Roadmap Generation & Guided Onboarding",
+      "status": "pending"
+    },
+    {
+      "number": "7",
+      "name": "Compose Deployment & Hosted Hardening",
+      "status": "pending"
+    }
+  ],
+  "next": {
+    "command": "/gsd-progress --next",
+    "label": "Advance to the next step (plan phase 4)",
+    "reason": "Phase 4 of 7 — needs a plan"
+  },
+  "updated_at": "2026-12-20T17:19:27.855Z"
+}

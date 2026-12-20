@@ -49,4 +49,69 @@ describe('LiteRoadmapView', () => {
       'build-version',
     ])
   })
+
+  it('renders the preview variant without export controls, footers, data-editable or a drag tooltip', () => {
+    const { container } = render(
+      <LiteRoadmapView
+        variant="preview"
+        config={config}
+        today="15/04/2026"
+        theme="light"
+        onThemeChange={noop}
+        // Even an editing prop is ignored: the preview is read-only.
+        editing={{ onEditDeliverable: noop, onMoveMilestone: () => true }}
+      />,
+    )
+    const area = container.querySelector('.lite-area') as HTMLElement
+    expect(area.hasAttribute('data-editable')).toBe(false)
+    expect(Array.from(area.children).map((el) => el.classList[0])).toEqual(['filter-bar', 'roadmap-container'])
+    expect(area.querySelector('.export-controls, .export-btn, .page-footer, .build-version')).toBeNull()
+    expect(document.querySelector('.drag-tooltip')).toBeNull()
+  })
+
+  it('shows the drag tooltip host for the page variant with a move handler (so the check above is not vacuous)', () => {
+    render(
+      <LiteRoadmapView
+        config={config}
+        today="15/04/2026"
+        theme="light"
+        onThemeChange={noop}
+        editing={{ onEditDeliverable: noop, onMoveMilestone: () => true }}
+      />,
+    )
+    expect(document.querySelector('.drag-tooltip')).not.toBeNull()
+  })
+
+  it('keeps the page variant as it was: export controls, both footers and data-editable for editors', () => {
+    const { container } = render(
+      <LiteRoadmapView config={config} today="15/04/2026" theme="light" onThemeChange={noop} onExportError={noop} editing={{ onEditDeliverable: noop }} />,
+    )
+    const area = container.querySelector('.lite-area') as HTMLElement
+    expect(area.getAttribute('data-editable')).toBe('true')
+    expect(area.querySelector('.export-controls')).not.toBeNull()
+    expect(area.querySelector('.page-footer')).not.toBeNull()
+    expect(area.querySelector('.build-version')).not.toBeNull()
+  })
+
+  it('gives the preview its own view state: its zoom does not move the page area, and the other way round', () => {
+    const { container } = render(
+      <>
+        <div id="page">{view('a')}</div>
+        <div id="preview">
+          <LiteRoadmapView variant="preview" config={config} today="15/04/2026" theme="light" onThemeChange={noop} />
+        </div>
+      </>,
+    )
+    const active = (root: string) => (container.querySelector(`#${root} .zoom-btn.active`) as HTMLElement).textContent
+    const pageInitial = active('page')
+    const other = Array.from(container.querySelectorAll('#preview .zoom-btn')).find((b) => b.textContent !== active('preview')) as HTMLElement
+    fireEvent.click(other)
+    expect(active('preview')).toBe(other.textContent)
+    expect(active('page')).toBe(pageInitial)
+
+    const pageOther = Array.from(container.querySelectorAll('#page .zoom-btn')).find((b) => b.textContent !== pageInitial) as HTMLElement
+    fireEvent.click(pageOther)
+    expect(active('page')).toBe(pageOther.textContent)
+    expect(active('preview')).toBe(other.textContent)
+  })
 })

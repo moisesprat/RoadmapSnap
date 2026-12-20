@@ -10,32 +10,52 @@ import { KEEPS_POINTER, parkPointer, STATES, VIEWPORT_STATES, type StateName } f
 // No screenshot baselines exist anywhere: both sides are rendered live in the same run (D-10).
 const LITE_URL = 'http://127.0.0.1:4302/'
 
-const MATRIX = Object.entries(FIXTURES).flatMap(([fixture, config]) =>
-  THEME_MATRIX.map((theme) => ({ fixture, config, theme })),
+/** Edit affordances must never change what the Lite area renders (D-01, D-04): every case runs in both roles. */
+const ROLES = ['viewer', 'editor'] as const
+type Role = (typeof ROLES)[number]
+
+const MATRIX = ROLES.flatMap((role) =>
+  Object.entries(FIXTURES).flatMap(([fixture, config]) =>
+    THEME_MATRIX.map((theme) => ({ role, fixture, config, theme })),
+  ),
 )
 
 const ALL_STATES = Object.keys(STATES) as StateName[]
 /** Every state under light on the complex fixture, then the two that lean on theme colors under dark. */
-const STATE_CASES: { state: StateName; theme: string }[] = [
+const STATE_THEMES: { state: StateName; theme: string }[] = [
   ...ALL_STATES.map((state) => ({ state, theme: 'light' })),
   { state: 'graphHover', theme: 'dark' },
   { state: 'riskOnly', theme: 'dark' },
 ]
+const STATE_CASES = ROLES.flatMap((role) => STATE_THEMES.map((c) => ({ role, ...c })))
 
 // A skipped theme, fixture or state must not pass silently: the suite asserts its own case count.
-test('the matrix covers 2 fixtures x 8 themes and every listed state', () => {
+test('the matrix covers 2 roles x 2 fixtures x 8 themes and every listed state', () => {
+  expect([...ROLES]).toEqual(['viewer', 'editor'])
   expect(Object.keys(FIXTURES).sort()).toEqual(['complex', 'minimal'])
   expect(THEME_MATRIX).toHaveLength(8)
-  expect(MATRIX).toHaveLength(16)
+  expect(MATRIX).toHaveLength(32)
   expect([...ALL_STATES].sort()).toEqual(
     ['collapsed', 'graphHover', 'riskOnly', 'scrolled', 'search', 'status', 'zoom6'].sort(),
   )
-  expect(STATE_CASES).toHaveLength(9)
+  expect(STATE_THEMES).toHaveLength(9)
+  expect(STATE_CASES).toHaveLength(18)
 })
 
-async function openBoth(context: BrowserContext, config: unknown, theme: string): Promise<{ lite: Page; saas: Page }> {
+/**
+ * Opens Lite and the SaaS page in `role`, and proves the run exercises the intended mode: an editor's Lite area carries
+ * data-editable="true", a viewer's does not.
+ */
+async function openBoth(
+  context: BrowserContext,
+  config: unknown,
+  theme: string,
+  role: Role,
+): Promise<{ lite: Page; saas: Page }> {
   const lite = await openLite(context, LITE_URL, { config: canonicalLiteConfig(config), theme })
-  const saas = await openSaas(context, { config, theme })
+  const saas = await openSaas(context, { config, theme, role })
+  const editable = await saas.locator('.lite-area').getAttribute('data-editable')
+  expect(editable, `${role}: data-editable on the Lite area`).toBe(role === 'editor' ? 'true' : null)
   return { lite, saas }
 }
 
@@ -49,24 +69,24 @@ async function expectSame(a: Buffer, b: Buffer, testInfo: TestInfo, label: strin
   )
 }
 
-for (const { fixture, config, theme } of MATRIX) {
-  test(`the SaaS page matches Lite: ${fixture} / ${theme}`, async ({ browser }, testInfo) => {
+for (const { role, fixture, config, theme } of MATRIX) {
+  test(`the SaaS page matches Lite as ${role}: ${fixture} / ${theme}`, async ({ browser }, testInfo) => {
     const context = await newIsolatedContext(browser)
-    const { lite, saas } = await openBoth(context, config, theme)
+    const { lite, saas } = await openBoth(context, config, theme, role)
     await expectSame(
       await lite.locator('body').screenshot(),
       await saas.locator('.lite-area').screenshot(),
       testInfo,
-      `${fixture}-${theme}`,
+      `${role}-${fixture}-${theme}`,
     )
     await context.close()
   })
 }
 
-for (const { state, theme } of STATE_CASES) {
-  test(`the SaaS page matches Lite after ${state}: complex / ${theme}`, async ({ browser }, testInfo) => {
+for (const { role, state, theme } of STATE_CASES) {
+  test(`the SaaS page matches Lite as ${role} after ${state}: complex / ${theme}`, async ({ browser }, testInfo) => {
     const context = await newIsolatedContext(browser)
-    const { lite, saas } = await openBoth(context, FIXTURES.complex, theme)
+    const { lite, saas } = await openBoth(context, FIXTURES.complex, theme, role)
     // The SaaS header sits above the Lite area; the scroll step needs its height to show the same content.
     const offset = await saas.evaluate(() => document.querySelector('.lite-area')!.getBoundingClientRect().top)
     expect(offset, 'the SaaS header is above the Lite area').toBeGreaterThan(0)
@@ -84,7 +104,7 @@ for (const { state, theme } of STATE_CASES) {
     const [a, b] = VIEWPORT_STATES.includes(state)
       ? [await lite.screenshot(), await saas.screenshot()]
       : [await lite.locator('body').screenshot(), await saas.locator('.lite-area').screenshot()]
-    await expectSame(a, b, testInfo, `${state}-${theme}`)
+    await expectSame(a, b, testInfo, `${role}-${state}-${theme}`)
     await context.close()
   })
 }
@@ -114,7 +134,7 @@ test('switching the theme in the SaaS select applies, caches and saves it, and m
 
 test('negative control: a one-pixel style change in the SaaS page is detected', async ({ browser }) => {
   const context = await newIsolatedContext(browser)
-  const { lite, saas } = await openBoth(context, FIXTURES.minimal, 'light')
+  const { lite, saas } = await openBoth(context, FIXTURES.minimal, 'light', 'editor')
   await saas.addStyleTag({ content: '.kpi-value { letter-spacing: 1px }' })
   const result = comparePngs(await lite.locator('body').screenshot(), await saas.locator('.lite-area').screenshot())
   expect(result.diffPixels).toBeGreaterThan(0)

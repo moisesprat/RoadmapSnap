@@ -14,12 +14,15 @@
     "seed:dev": "node src/db/seeds/dev.js"
   },
   "dependencies": {
-    "fastify": "^5.0.0",
-    "@fastify/jwt": "^9.0.0",
     "@fastify/cors": "^10.0.0",
     "@fastify/env": "^5.0.0",
-    "pg": "^8.13.0",
-    "jose": "^5.9.0"
+    "@fastify/jwt": "^9.0.0",
+    "@roadmapsnap/core": "*",
+    "acorn": "8.19.0",
+    "ajv": "^8.18.0",
+    "fastify": "^5.0.0",
+    "jose": "^5.9.0",
+    "pg": "^8.13.0"
   },
   "devDependencies": {}
 }

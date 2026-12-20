@@ -16,38 +16,70 @@ body {
 }
 
 /*
- * Scoped reset for the chrome (header, notices, page states, dialogs). Tailwind preflight is off so it cannot reach the
+ * Scoped reset for the chrome (header, notices, page states, the undo toast, dialogs). Tailwind preflight is off so it cannot reach the
  * Lite area; this restores the parts of it the chrome relies on. :where() keeps the specificity at zero, so every
  * Tailwind utility on these elements still wins.
  */
-:where(.saas-header, .saas-notice, .saas-state, dialog),
-:where(.saas-header, .saas-notice, .saas-state, dialog) * {
+:where(.saas-header, .saas-notice, .saas-state, .saas-toast, dialog),
+:where(.saas-header, .saas-notice, .saas-state, .saas-toast, dialog) * {
   box-sizing: border-box;
   border-width: 0;
   border-style: solid;
   border-color: var(--color-border);
 }
 
-:where(.saas-header, .saas-notice, .saas-state, dialog) :is(h1, h2, h3, h4, p, ul, ol, figure) {
+:where(.saas-header, .saas-notice, .saas-state, .saas-toast, dialog) :is(h1, h2, h3, h4, p, ul, ol, figure) {
   margin: 0;
 }
 
-:where(.saas-header, .saas-notice, .saas-state, dialog) ul {
+:where(.saas-header, .saas-notice, .saas-state, .saas-toast, dialog) ul {
   padding: 0;
   list-style: none;
 }
 
-:where(.saas-header, .saas-notice, .saas-state, dialog) :is(button, input, select, textarea) {
+:where(.saas-header, .saas-notice, .saas-state, .saas-toast, dialog) :is(button, input, select, textarea) {
   font: inherit;
   color: inherit;
   margin: 0;
 }
 
-:where(.saas-header, .saas-notice, .saas-state, dialog) button {
+:where(.saas-header, .saas-notice, .saas-state, .saas-toast, dialog) button {
   background-color: transparent;
   cursor: pointer;
 }
 
-:where(.saas-header, .saas-notice, .saas-state, dialog) button:disabled {
+:where(.saas-header, .saas-notice, .saas-state, .saas-toast, dialog) button:disabled {
   cursor: not-allowed;
+}
+
+/* The deliverable side panel slides in from the right over 200ms; with reduced motion it appears without motion. */
+@keyframes deliverable-panel-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.deliverable-panel[open] {
+    animation: deliverable-panel-in 200ms ease;
+  }
+}
+
+/* The undo toast fades in over 150ms; with reduced motion it appears without motion. */
+@keyframes saas-toast-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .saas-toast {
+    animation: saas-toast-in 150ms ease;
+  }
 }

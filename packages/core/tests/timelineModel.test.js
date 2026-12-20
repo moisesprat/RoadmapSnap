@@ -110,6 +110,8 @@ test('a row carries its status text, state index, segments and markers as plain 
   assert.ok(row.segments.length > 0);
   assert.ok(row.segments.every((s) => typeof s.left === 'number' && typeof s.width === 'number'));
   assert.ok(row.markers.every((m) => typeof m.dateText === 'string' && m.dateText.length > 0));
+  assert.deepEqual(row.markers.map((m) => m.key), ['START', 'M1', 'M2', 'M3']);
+  assert.deepEqual(row.markers.map((m) => m.title), ['Start', 'Design Complete', 'Feature Complete', 'Release']);
 });
 
 test('dependency icon: type, active flag and tooltip text for inbound, outbound and both', () => {

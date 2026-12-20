@@ -77,22 +77,23 @@ export function resolveStateTextColor(hexColor) {
 
 /**
  * Milestone markers placed on the timeline. Markers closer than 2 percent collapse to the last one of the
- * group; a marker left of 2 percent hides its label.
+ * group; a marker left of 2 percent hides its label. Every marker also carries the workflow key and title of its
+ * milestone so an editing surface knows what it grabbed (additive: Lite's markup does not render them).
  * @param {import('./workflow.js').Deliverable} source
  * @param {import('./timeline.js').Month[]} months
  * @param {import('./workflow.js').WorkflowItem[]} milestonesDef the workflow's milestones, in order
  * @param {string} firstKey key of the workflow's first milestone
- * @returns {{ position: number, slotClass: string, short: string, date: string, hideLabel: boolean }[]}
+ * @returns {{ position: number, slotClass: string, short: string, date: string, key: string, title: string, hideLabel: boolean }[]}
  */
 export function buildMilestoneMarkers(source, months, milestonesDef, firstKey) {
-    /** @type {{ position: number, slotClass: string, short: string, date: string }[]} */
+    /** @type {{ position: number, slotClass: string, short: string, date: string, key: string, title: string }[]} */
     const allMarkers = [];
     const startDate = getMilestoneDate(source, firstKey, firstKey);
     const startMilestone = milestonesDef.find(m => m.key === firstKey);
     if (startDate && isDateInRange(startDate, months)) {
         // isDateInRange guarantees a parseable date, so the position is a number
         const position = /** @type {number} */ (calculatePosition(startDate, months));
-        allMarkers.push({ position, slotClass: 'start', short: (startMilestone && startMilestone.short) ? startMilestone.short : 'GO', date: startDate });
+        allMarkers.push({ position, slotClass: 'start', short: (startMilestone && startMilestone.short) ? startMilestone.short : 'GO', date: startDate, key: firstKey, title: startMilestone ? startMilestone.title : '' });
     }
     const nonFirst = milestonesDef.filter(m => m.key !== firstKey);
     nonFirst.forEach((m, i) => {
@@ -100,7 +101,7 @@ export function buildMilestoneMarkers(source, months, milestonesDef, firstKey) {
         if (!date || !isDateInRange(date, months)) return;
         const pos = /** @type {number} */ (calculatePosition(date, months));
         const slotClass = 'm' + Math.min(i, 5);
-        allMarkers.push({ position: pos, slotClass, short: m.short, date });
+        allMarkers.push({ position: pos, slotClass, short: m.short, date, key: m.key, title: m.title });
     });
     allMarkers.sort((a, b) => a.position - b.position);
     /** @type {Set<number>} */
@@ -117,6 +118,8 @@ export function buildMilestoneMarkers(source, months, milestonesDef, firstKey) {
         slotClass: m.slotClass,
         short: m.short,
         date: m.date,
+        key: m.key,
+        title: m.title,
         hideLabel: m.position < 2
     }));
 }

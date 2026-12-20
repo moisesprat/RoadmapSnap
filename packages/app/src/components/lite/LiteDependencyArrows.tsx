@@ -32,6 +32,12 @@ export interface LiteDependencyArrowsProps {
   layoutKey: string
   onCloseGraph: () => void
   onClearStatusFilters: () => void
+  /**
+   * The .lite-area this overlay belongs to (null until it has mounted). Given, the overlay measures that area's own
+   * .roadmap-content instead of the first one in the document, which is what lets a second area (the import preview in
+   * a dialog) sit next to the page's. Left out, the overlay looks in the whole document as before.
+   */
+  area?: HTMLElement | null
 }
 
 interface Overlay {
@@ -78,6 +84,7 @@ export function LiteDependencyArrows({
   layoutKey,
   onCloseGraph,
   onClearStatusFilters,
+  area,
 }: LiteDependencyArrowsProps) {
   const [overlay, setOverlay] = useState<Overlay | null>(null)
   const [hovered, setHovered] = useState<string | null>(null)
@@ -86,7 +93,8 @@ export function LiteDependencyArrows({
   const active = !!graphName || onlyRed
 
   useLayoutEffect(() => {
-    const container = active ? document.querySelector<HTMLElement>('.roadmap-content') : null
+    const root: ParentNode | null = area === undefined ? document : area
+    const container = active && root ? root.querySelector<HTMLElement>('.roadmap-content') : null
     if (!container) {
       setOverlay(null)
       return
@@ -109,7 +117,7 @@ export function LiteDependencyArrows({
     return () => {
       container.style.position = ''
     }
-  }, [active, graphName, onlyRed, deliverables, workflow, today, months, layoutKey, resizeTick])
+  }, [active, area, graphName, onlyRed, deliverables, workflow, today, months, layoutKey, resizeTick])
 
   useLayoutEffect(() => {
     const onResize = () => setResizeTick((tick) => tick + 1)
@@ -117,15 +125,25 @@ export function LiteDependencyArrows({
     return () => window.removeEventListener('resize', onResize)
   }, [])
 
+  // A click inside a dialog that does not hold this area belongs to that dialog (the import preview is a second area in
+  // one; the side panel is a dialog over the page), so it must not clear this area's filters or close its graph. The
+  // dialog is read from the event's path, which is fixed when the click is dispatched: a button that closes its own
+  // panel is already out of the document when this listener runs, and closest() on it would no longer find the dialog.
+  const inOtherDialog = (event: Event, target: Element) => {
+    const path = typeof event.composedPath === 'function' ? event.composedPath() : []
+    const dialog = path.find((node): node is HTMLDialogElement => node instanceof HTMLDialogElement) ?? target.closest('dialog')
+    return dialog !== null && area !== undefined && !(area && dialog.contains(area))
+  }
+
   // Two listeners, registered in Lite's order (status filters first, then the graph).
   useDocumentClick((event) => {
     const target = event.target as Element | null
-    if (!target || typeof target.closest !== 'function') return
+    if (!target || typeof target.closest !== 'function' || inOtherDialog(event, target)) return
     if (!target.closest(STATUS_OUTSIDE_CLICK_EXCLUSIONS)) onClearStatusFilters()
   })
   useDocumentClick((event) => {
     const target = event.target as Element | null
-    if (!target || typeof target.closest !== 'function') return
+    if (!target || typeof target.closest !== 'function' || inOtherDialog(event, target)) return
     if (graphName && !target.closest(GRAPH_OUTSIDE_CLICK_EXCLUSIONS)) onCloseGraph()
   })
 

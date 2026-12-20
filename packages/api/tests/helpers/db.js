@@ -71,10 +71,49 @@ export async function createWorkspace(orgId, createdBy, { name, slug }) {
   return res.rows[0];
 }
 
-export async function createProject(orgId, workspaceId, { name, groupName }) {
+/**
+ * A group row; version starts at 1. position is the 0-based order inside the workspace.
+ */
+export async function createGroup(orgId, workspaceId, { name, position }) {
   const res = await adminPool().query(
-    'INSERT INTO projects (org_id, workspace_id, name, group_name) VALUES ($1, $2, $3, $4) RETURNING *',
-    [orgId, workspaceId, name, groupName ?? null]
+    'INSERT INTO groups (org_id, workspace_id, name, position) VALUES ($1, $2, $3, $4) RETURNING *',
+    [orgId, workspaceId, name, position ?? 0]
+  );
+  return res.rows[0];
+}
+
+/** The group named name in the workspace; created at the next free position when absent. */
+async function findOrCreateGroup(orgId, workspaceId, name) {
+  const find = () =>
+    adminPool().query('SELECT * FROM groups WHERE workspace_id = $1 AND name = $2', [workspaceId, name]);
+  const existing = await find();
+  if (existing.rowCount > 0) return existing.rows[0];
+  const inserted = await adminPool().query(
+    `INSERT INTO groups (org_id, workspace_id, name, position)
+     VALUES ($1, $2, $3, (SELECT COALESCE(MAX(position) + 1, 0) FROM groups WHERE workspace_id = $2))
+     ON CONFLICT (workspace_id, name) DO NOTHING
+     RETURNING *`,
+    [orgId, workspaceId, name]
+  );
+  if (inserted.rowCount > 0) return inserted.rows[0];
+  return (await find()).rows[0];
+}
+
+/**
+ * groupId uses that group; groupName finds or creates the group in the workspace; either sets
+ * group_id (projects.group_name was dropped in V15). With neither, group_id is NULL.
+ */
+export async function createProject(orgId, workspaceId, { name, groupName, groupId } = {}) {
+  let group = null;
+  if (groupId) {
+    group = (await adminPool().query('SELECT * FROM groups WHERE id = $1', [groupId])).rows[0];
+    if (!group) throw new Error(`createProject: no group ${groupId}`);
+  } else if (groupName) {
+    group = await findOrCreateGroup(orgId, workspaceId, groupName);
+  }
+  const res = await adminPool().query(
+    'INSERT INTO projects (org_id, workspace_id, name, group_id) VALUES ($1, $2, $3, $4) RETURNING *',
+    [orgId, workspaceId, name, group ? group.id : null]
   );
   return res.rows[0];
 }
@@ -88,10 +127,11 @@ export async function createMilestone(orgId, projectId, key, plannedDate) {
   return res.rows[0];
 }
 
-export async function createDependency(orgId, fromProjectId, toProjectId) {
+/** options.position is the order inside the blocked (to) project; it defaults to 0. */
+export async function createDependency(orgId, fromProjectId, toProjectId, { position } = {}) {
   const res = await adminPool().query(
-    'INSERT INTO dependencies (org_id, from_project_id, to_project_id) VALUES ($1, $2, $3) RETURNING *',
-    [orgId, fromProjectId, toProjectId]
+    'INSERT INTO dependencies (org_id, from_project_id, to_project_id, position) VALUES ($1, $2, $3, $4) RETURNING *',
+    [orgId, fromProjectId, toProjectId, position ?? 0]
   );
   return res.rows[0];
 }
@@ -118,7 +158,7 @@ export async function cleanup({ orgIds = [], userIds = [], subs = [] } = {}) {
   const client = await adminPool().connect();
   try {
     await client.query('BEGIN');
-    for (const table of ['dependencies', 'milestones', 'projects', 'workspaces', 'org_members']) {
+    for (const table of ['dependencies', 'milestones', 'projects', 'groups', 'workspaces', 'org_members']) {
       await client.query(`DELETE FROM ${table} WHERE org_id = ANY($1)`, [orgIds]);
     }
     await client.query('DELETE FROM audit_events WHERE org_id = ANY($1)', [orgIds]);

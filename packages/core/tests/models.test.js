@@ -270,3 +270,34 @@ test('buildFilterBarModel carries the raw search text and holds no markup', () =
   assert.equal(model.searchValue, '"<x>');
   assert.equal(JSON.stringify({ ...model, searchValue: '' }).includes('<'), false);
 });
+
+test('entityNouns returns the workspace entity labels with lowercase forms for mid-sentence copy', () => {
+  assert.deepEqual(core.entityNouns({ entity_labels: { singular: 'Epic', plural: 'Epics' } }), {
+    singular: 'Epic',
+    plural: 'Epics',
+    singularLower: 'epic',
+    pluralLower: 'epics',
+  });
+});
+
+test('entityNouns falls back to Deliverable/Deliverables for a missing workspace, missing labels or a missing label', () => {
+  const defaults = { singular: 'Deliverable', plural: 'Deliverables', singularLower: 'deliverable', pluralLower: 'deliverables' };
+  assert.deepEqual(core.entityNouns({}), defaults);
+  assert.deepEqual(core.entityNouns({ entity_labels: null }), defaults);
+  assert.deepEqual(core.entityNouns(null), defaults);
+  assert.deepEqual(core.entityNouns(undefined), defaults);
+  assert.deepEqual(core.entityNouns({ entity_labels: { plural: 'Epics' } }), { ...defaults, plural: 'Epics', pluralLower: 'epics' });
+});
+
+test('entityNouns treats an empty, blank or non-string label as missing', () => {
+  const nouns = core.entityNouns({ entity_labels: { singular: '', plural: '   ' } });
+  assert.equal(nouns.singular, 'Deliverable');
+  assert.equal(nouns.plural, 'Deliverables');
+  assert.equal(core.entityNouns({ entity_labels: { singular: 7 } }).singular, 'Deliverable');
+});
+
+test('entityNouns does not mutate the workspace labels', () => {
+  const workspace = { entity_labels: { singular: 'Epic', plural: 'Epics' } };
+  core.entityNouns(workspace);
+  assert.deepEqual(workspace, { entity_labels: { singular: 'Epic', plural: 'Epics' } });
+});

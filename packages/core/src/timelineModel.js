@@ -26,7 +26,7 @@ import { safeHttpUrl } from './markup.js';
  *   dependencyClass: string,
  *   status: { short: string, title: string },
  *   segments: { left: number, width: number, segmentClass: string, isFuture: boolean }[],
- *   markers: { position: number, slotClass: string, short: string, date: string, dateText: string, hideLabel: boolean }[],
+ *   markers: { position: number, slotClass: string, short: string, date: string, key: string, title: string, dateText: string, hideLabel: boolean }[],
  *   ganttTooltip: string,
  *   dependency: { type: 'inbound' | 'outbound' | 'both', active: boolean, tooltip: string } | null,
  *   link: string | null,
@@ -136,7 +136,7 @@ function allGroupNames(deliverables) {
  * @param {string[] | null} groupOrder
  * @returns {string[]}
  */
-function orderGroupNames(names, groupOrder) {
+export function orderGroupNames(names, groupOrder) {
     if (!groupOrder) return names.slice().sort();
     return names.slice().sort((a, b) => {
         const i = groupOrder.indexOf(a);

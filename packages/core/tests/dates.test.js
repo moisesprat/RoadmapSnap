@@ -6,6 +6,8 @@ import {
   formatDateDisplay,
   formatShortDate,
   isoToLite,
+  isIsoDate,
+  liteToIso,
 } from '../src/index.js';
 
 // --- parseDDMMYYYY ---
@@ -83,3 +85,34 @@ test('isoToLite: non-ISO strings are returned unchanged so unexpected values sta
   assert.equal(isoToLite('31/03/2026'), '31/03/2026');
   assert.equal(isoToLite('garbage'), 'garbage');
 });
+
+// --- isIsoDate ---
+for (const good of ['2026-03-31', '2000-01-01', '2100-12-31', '2024-02-29']) {
+  test(`isIsoDate: ${good} is a valid ISO date`, () => {
+    assert.equal(isIsoDate(good), true);
+  });
+}
+
+for (const bad of ['2026-02-30', '2025-02-29', '2101-01-01', '1999-12-31', '2026-1-5', '2026-13-01', '2026-00-10', '2026-04-31', '31/03/2026', '2026-03-31T00:00:00Z', ' 2026-03-31', '', null, undefined, 20260331]) {
+  test(`isIsoDate: ${JSON.stringify(bad)} is rejected`, () => {
+    assert.equal(isIsoDate(bad), false);
+  });
+}
+
+// --- liteToIso ---
+for (const [input, expected] of [
+  ['15/03/2026', '2026-03-15'],
+  ['5/3/2026', '2026-03-05'],
+  ['29/02/2024', '2024-02-29'],
+  ['31/12/2026', '2026-12-31'],
+]) {
+  test(`liteToIso: ${input} maps to ${expected}`, () => {
+    assert.equal(liteToIso(input), expected);
+  });
+}
+
+for (const bad of ['31/04/2026', '29/02/2026', '00/03/2026', '15/13/2026', '15/03/26', '2026-03-15', 'a/b/c', '15/03', '', null, undefined, 15032026]) {
+  test(`liteToIso: ${JSON.stringify(bad)} is null (no rollover)`, () => {
+    assert.equal(liteToIso(bad), null);
+  });
+}

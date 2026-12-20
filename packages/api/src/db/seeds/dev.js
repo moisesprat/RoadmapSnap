@@ -66,20 +66,41 @@ async function upsertWorkspace(client, orgId, createdBy, ws) {
   return res.rows[0].id;
 }
 
-async function upsertProjects(client, orgId, workspaceId, projects) {
+/** Upserts the workspace's groups by (workspace_id, name) and returns a name -> id map. */
+async function upsertGroups(client, orgId, workspaceId, groups) {
+  const ids = new Map();
+  for (const g of groups) {
+    const res = await client.query(
+      `INSERT INTO groups (org_id, workspace_id, name, position)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (workspace_id, name) DO UPDATE SET position = EXCLUDED.position
+       RETURNING id`,
+      [orgId, workspaceId, g.name, g.position]
+    );
+    ids.set(g.name, res.rows[0].id);
+  }
+  return ids;
+}
+
+async function upsertProjects(client, orgId, workspaceId, projects, groupIds) {
   const ids = new Map();
   for (const p of projects) {
+    const groupId = p.group == null ? null : groupIds.get(p.group);
+    if (p.group != null && groupId === undefined) {
+      throw new Error(`seed: project ${p.name} names unknown group ${p.group}`);
+    }
+    // projects.group_name no longer exists (dropped in V15): group_id is the one source.
     const res = await client.query(
       `INSERT INTO projects
-         (org_id, workspace_id, name, group_name, at_risk, show_in_timeline, display_order)
+         (org_id, workspace_id, name, group_id, at_risk, show_in_timeline, display_order)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT (workspace_id, name) DO UPDATE
-         SET group_name = EXCLUDED.group_name,
+         SET group_id = EXCLUDED.group_id,
              at_risk = EXCLUDED.at_risk,
              show_in_timeline = EXCLUDED.show_in_timeline,
              display_order = EXCLUDED.display_order
        RETURNING id`,
-      [orgId, workspaceId, p.name, p.group_name, p.at_risk, p.show_in_timeline, p.display_order]
+      [orgId, workspaceId, p.name, groupId, p.at_risk, p.show_in_timeline, p.display_order]
     );
     const projectId = res.rows[0].id;
     ids.set(p.name, projectId);
@@ -140,7 +161,8 @@ async function seedOrg(client, org, admin, extraMembers = []) {
     for (const m of extraMembers) await upsertMember(client, orgId, m.userId, m.role);
 
     const workspaceId = await upsertWorkspace(client, orgId, adminUserId, org.workspace);
-    const projectIds = await upsertProjects(client, orgId, workspaceId, org.projects);
+    const groupIds = await upsertGroups(client, orgId, workspaceId, org.workspace.groups ?? []);
+    const projectIds = await upsertProjects(client, orgId, workspaceId, org.projects, groupIds);
     await insertDependencies(client, orgId, projectIds, org.dependencies);
     await client.query('COMMIT');
     return { id: orgId, workspaceId, adminUserId };

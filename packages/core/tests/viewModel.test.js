@@ -44,10 +44,10 @@ test('buildDeliverableViewModel for a dependency-heavy row matches the recorded 
     link: null,
     tags: ['core', 'messaging'],
     milestoneMarkers: [
-      { position: 44.505494505494504, slotClass: 'start', short: 'GO', date: '01/09/2025', hideLabel: false },
-      { position: 61.172161172161175, slotClass: 'm0', short: 'M1', date: '01/12/2025', hideLabel: false },
-      { position: 77.65567765567766, slotClass: 'm1', short: 'M2', date: '01/03/2026', hideLabel: false },
-      { position: 99.81684981684981, slotClass: 'm2', short: 'M3', date: '30/06/2026', hideLabel: false },
+      { position: 44.505494505494504, slotClass: 'start', short: 'GO', date: '01/09/2025', key: 'START', title: 'Start', hideLabel: false },
+      { position: 61.172161172161175, slotClass: 'm0', short: 'M1', date: '01/12/2025', key: 'M1', title: 'Design Complete', hideLabel: false },
+      { position: 77.65567765567766, slotClass: 'm1', short: 'M2', date: '01/03/2026', key: 'M2', title: 'Feature Complete', hideLabel: false },
+      { position: 99.81684981684981, slotClass: 'm2', short: 'M3', date: '30/06/2026', key: 'M3', title: 'Release', hideLabel: false },
     ],
     ganttSegments: [
       { left: 44.505494505494504, width: 16.66666666666667, segmentClass: 'segment-start', isFuture: false },
@@ -136,7 +136,20 @@ test('buildMilestoneMarkers keeps only the last of markers closer than 2 percent
   assert.equal(markers.length, 1);
   assert.equal(markers[0].short, 'M1');
   assert.equal(markers[0].hideLabel, true);
+  // the surviving marker still names its milestone, so a drag knows what it grabbed
+  assert.equal(markers[0].key, 'M1');
+  assert.equal(typeof markers[0].title, 'string');
   assert.deepEqual(core.buildMilestoneMarkers({ name: 'Y', milestones: {} }, closeMonths, milestones, 'START'), []);
+});
+
+test('every marker carries its workflow key and title, including the first milestone and a missing definition', () => {
+  const months = core.generateMonths('01/2026', '12/2026');
+  const defs = [{ type: 'milestone', key: 'START', short: 'GO', title: 'Kickoff' }, { type: 'milestone', key: 'M1', short: 'M1', title: 'Design done' }];
+  const source = { name: 'X', milestones: { START: '01/03/2026', M1: '01/08/2026' } };
+  const markers = core.buildMilestoneMarkers(source, months, defs, 'START');
+  assert.deepEqual(markers.map((m) => [m.key, m.title]), [['START', 'Kickoff'], ['M1', 'Design done']]);
+  const noDef = core.buildMilestoneMarkers({ name: 'Y', milestones: { START: '01/03/2026' } }, months, [], 'START');
+  assert.deepEqual(noDef.map((m) => [m.key, m.title, m.short]), [['START', '', 'GO']]);
 });
 
 test('buildMilestoneMarkers labels the first milestone with its short name, or GO when the definition is missing', () => {

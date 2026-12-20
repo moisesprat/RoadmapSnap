@@ -7,3 +7,6 @@
 !packages/*/package.json
 !packages/api/src
 !packages/api/src/**
+!packages/core/src
+!packages/core/src/**
+!schema/config.schema.json

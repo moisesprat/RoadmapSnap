@@ -33,6 +33,7 @@ export const colors = {
   accent: '#0065ff',
   onAccent: '#ffffff',
   danger: '#c42b0a',
+  dangerText: '#c42b0a',
 }
 
 /** Dark theme overrides (for [data-theme="dark"]) */
@@ -62,6 +63,7 @@ export const darkColors = {
   dependencyOutbound: '#fb923c',
   risk: '#f87171',
   today: '#f87171',
+  dangerText: '#f87171',
 }
 
 /** Layout tokens from roadmap.css */
@@ -109,7 +111,7 @@ export const colorVarNames = [
   'color-dependency-inbound', 'color-dependency-outbound',
   'color-risk', 'color-border', 'color-bg-white', 'color-bg-page', 'color-bg-secondary',
   'color-text-dark', 'color-text-light', 'color-today',
-  'color-accent', 'color-on-accent', 'color-danger',
+  'color-accent', 'color-on-accent', 'color-danger', 'color-danger-text',
 ]
 
 export default { colors, darkColors, layout, typography }
