@@ -37,14 +37,16 @@ A team's roadmap in SaaS looks and behaves exactly like it does in Lite: same ti
 - ✓ Tenant isolation enforced and proven on the real API request path (RLS in a per-request transaction, NOSUPERUSER app role, route-coverage matrix) — Phase 1
 - ✓ The SaaS roadmap view is visually identical to Lite (timeline, dashboard, KPIs, dependencies, filters, themes, exports); enforced by a required `parity` check (≤0.1% pixel diff, 8 themes × 2 fixtures plus interaction states) — Phase 2
 - ✓ Lite's pure logic is shared with SaaS through `@roadmapsnap/core`; the `packages/app/src/lib/` copies are deleted and a guard test keeps them out — Phase 2
+- ✓ Users create, edit and delete deliverables, groups, milestones and dependencies in the SaaS UI through one validated, role-checked change-set endpoint under RLS, with undo — Phase 3
+- ✓ A user uploads a Lite `config.js` and it is converted into a SaaS roadmap (deterministic, no AI, never executed) as a new workspace — Phase 3
 
 ### Active
 
 **Hardening (emerged in Phase 2 review)**
 - [ ] Shared core, Lite and API tolerate hostile or unusual tenant strings and ranges: workflow keys that collide with stats fields, unbounded month ranges, CSV quoting and formula injection, apostrophes and HTML-special characters in Lite handlers, and `preferences` key validation (Phase 2 review WR-01..WR-09, `deferred-items.md`)
 
-**Full manual editing**
-- [ ] Users create, edit and delete tasks/deliverables, groups, milestones and dependencies in the SaaS UI, with matching API endpoints under RLS and role checks
+**Change engine (emerged in Phase 3 review)**
+- [ ] Undo of a multi-op change set restores group order correctly when it combines `group.delete`, `group.move` and `task.delete` (03-REVIEW WR-01 residual in `hoistGroupRestores`); fix before Phase 5 sends multi-op AI change sets
 
 **AI (Claude via server `ANTHROPIC_API_KEY`)**
 - [ ] A user describes a change in plain language. The AI proposes a structured change set, the user previews the diff, and nothing is saved until they confirm
@@ -52,9 +54,6 @@ A team's roadmap in SaaS looks and behaves exactly like it does in Lite: same ti
 - [ ] A user creates a new roadmap from a pasted document (PRD, notes, task list)
 - [ ] A user creates a new roadmap from an uploaded file (CSV, spreadsheet, markdown)
 - [ ] AI usage has a hard cap per organization, because one shared key pays for everyone
-
-**Import**
-- [ ] A user uploads a Lite `config.js` and it is converted into a SaaS roadmap (deterministic, no AI)
 
 **Hosted multi-org**
 - [ ] Self-serve signup through Auth0 creates the user's own organization
@@ -100,12 +99,13 @@ A team's roadmap in SaaS looks and behaves exactly like it does in Lite: same ti
 | AI changes are preview → confirm | Trust and safety on shared roadmaps | — Pending |
 | Billing deferred to v2; fixed per-org AI caps in v1 | Keeps v1 focused | — Pending |
 | Compose: postgres + migrate job + api image + web (nginx + built app) image | Two images we build, each scales on its own when hosted; nginx forwards /api so there's one origin | — Pending |
-| Groups become a first-class table | Needed for AI "add to group X", import and reordering | — Pending |
-| Dependency cycles rejected at milestone granularity | Project-level cycles can be valid at milestone level | — Pending |
+| Groups become a first-class table | Needed for AI "add to group X", import and reordering | ✓ Phase 3: `groups` table (V14), `projects.group_name` dropped (V15) |
+| Dependency cycles rejected at milestone granularity | Project-level cycles can be valid at milestone level | ✓ Phase 3: core applyOps dry run + 422 CYCLE with the loop named |
 | Invitees join only the inviting org (no personal org) | Avoids empty orphan orgs | — Pending |
 | Invite email over SMTP (Mailpit in dev) | Provider-neutral | — Pending |
 | Default model claude-opus-5-5 via ANTHROPIC_MODEL env | Quality first; Sonnet is the cost lever after evals | — Pending |
-| Horizontal-layer roadmap (7 phases) | Hard prerequisites found in research (isolation, shared core, change engine) | — Pending (Phases 1-2 done) |
+| Horizontal-layer roadmap (7 phases) | Hard prerequisites found in research (isolation, shared core, change engine) | — Pending (Phases 1-3 done) |
+| One change-set endpoint is the only roadmap write path; every edit (manual, import, undo, later AI) is an ops list validated by `@roadmapsnap/core` | One rule set for UI, import and AI; versioned, audited, invertible | ✓ Phase 3 |
 | Parity enforced as a required GitHub check through a ruleset, with in-job change detection instead of a path filter | A path-filtered required check stays pending and blocks merges | ✓ Phase 2 (skip path observed on a README-only PR) |
 
 ## Evolution
@@ -127,4 +127,4 @@ This document evolves at phase transitions and milestone boundaries.
 5. Update Context with current state
 
 ---
-*Last updated: 2026-11-27 after Phase 2*
+*Last updated: 2026-12-20 after Phase 3*

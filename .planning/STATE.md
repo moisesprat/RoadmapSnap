@@ -1,43 +1,43 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 03
-current_phase_name: Change Engine, Manual Editing & Lite Import
-status: verifying
-stopped_at: Completed 03-19-PLAN.md
-last_updated: "2026-12-05T07:06:44.634Z"
-last_activity: 2026-11-29
-last_activity_desc: Phase 03 execution started
-state_head: 7eec301b36c87eed6c0b6375599efb7db8bd2628
+current_phase: 4
+current_phase_name: Signup, Organizations & Invites
+status: planning
+stopped_at: Phase 03 complete, ready to plan Phase 4
+last_updated: "2026-12-20T17:19:27.842Z"
+last_activity: 2026-12-20
+last_activity_desc: Phase 03 complete, transitioned to Phase 4
+state_head: 456e1a7a6c82866de7b0a4e4042a736e547a35c1
 progress:
   total_phases: 7
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 47
   completed_plans: 47
-  percent: 29
+  percent: 43
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-11-27)
+See: .planning/PROJECT.md (updated 2026-12-20)
 
 **Core value:** A team's roadmap in SaaS looks and behaves exactly like it does in Lite: same timeline, dashboard, dependencies, filters and themes. It is shared, stored and editable.
-**Current focus:** Phase 03 — Change Engine, Manual Editing & Lite Import
+**Current focus:** Phase 4 — Signup, Organizations & Invites
 
 ## Current Position
 
-Phase: 03 (Change Engine, Manual Editing & Lite Import) — EXECUTING
-Plan: 19 of 19
-Status: Phase complete — ready for verification
-Last activity: 2026-11-29 — Phase 03 execution started
+Phase: 4 — Signup, Organizations & Invites
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-20 — Phase 03 complete, transitioned to Phase 4
 
-Progress: [███░░░░░░░] 29%
+Progress: [████░░░░░░] 43%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 28
+- Total plans completed: 47
 - Average duration: - min
 - Total execution time: 0.0 hours
 
@@ -47,6 +47,7 @@ Progress: [███░░░░░░░] 29%
 |-------|-------|-------|----------|
 | 01 | 10 | - | - |
 | 02 | 18 | - | - |
+| 03 | 19 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -214,6 +215,7 @@ Recent decisions affecting current work:
 - [Phase 03]: 03-18: a confirm 422 IMPORT_INVALID (the 500-change cap) shows the API's own message as the blocking alert; other create failures read 'Could not create the workspace. Try again.'
 - [Phase 03]: 03-19: Lite's 2% marker cluster rule means two markers of a row never share a date; the overlap backstop uses markers just over the threshold at 1024px
 - [Phase 03]: 03-19: document-level outside-click rules read dialog membership from event.composedPath() because a control that closes its own panel is detached before the listener runs
+- [Phase 03]: close-out: UAT 3/3 passed in a real browser; re-verification passed 5/5 after review fixes WR-01/02/03/05; WR-01 residual recorded as advisory (no single-op UI path reaches it)
 
 ### Pending Todos
 
@@ -228,9 +230,10 @@ Open decisions and risks surfaced by research, each tagged with the phase that m
 - [Phase 2]: UI debt from 02-UI-REVIEW.md (17/24): `ProjectFormModal` still uses Tailwind default type classes and off-scale padding; `LoginPage` not on tokens (fixed blues, oversized heading). Phase 3 edits these dialogs.
 - [Phase 2]: The parity change-detection excludes `packages/api/`; an API payload change feeding `apiToRoadmap` will not trigger parity on its own.
 - [Phase 2]: `packages/api/tests/seed-fresh.test.js` is intermittently flaky ("tuple concurrently updated" in V4 when test files migrate concurrently).
-- [Phase 3]: Decide where `WORKFLOW`, `ENTITY_LABELS`, `DASHBOARD_TEXT`, `NON_FILTERABLE_GROUPS` and group order live in the SaaS schema; import fidelity depends on it.
-- [Phase 3]: Ops vocabulary must be fixed before any Phase 5 prompt work; also settle the duplicate task-name policy.
-- [Phase 4]: Auth0 access tokens may carry no `email`/`email_verified`; confirm the Action or `/userinfo` fallback in a real dev tenant. Define the path for users with no email.
+- [Phase 3]: Undo of a multi-op set mis-orders groups when it combines `group.delete`, `group.move` and `task.delete` (03-REVIEW WR-01 residual, `hoistGroupRestores` in `packages/core/src/applyOps.js`). No shipped UI path sends such a set; fix before Phase 5, and extend the `inverse.test.js` random walk to emit `task.delete`/`task.update`.
+- [Phase 3]: V15's guard blocks a fresh install when the migrating role is neither superuser nor BYPASSRLS (03-REVIEW IN-01, documented trade-off); revisit with Phase 7 hosted databases.
+- [Phase 4]: Confirmed in UAT on 2026-12-20: the dev tenant's Auth0 access tokens carry no `email`, so a first login on an empty database is refused 403 EMAIL_REQUIRED until `seed:dev --sub` creates the user. Phase 4 signup needs the Action or `/userinfo` fallback, and a path for users with no email.
+- [Phase 7]: Local compose stack setup: the root `.env` must match the app's Auth0 domain/audience, leave `AUTH_TEST_JWKS` unset for browser logins (it replaces Auth0 JWKS entirely), and set `CORS_ORIGIN=http://localhost:3001` while the app runs on Vite.
 - [Phase 5]: Default monthly cap, unit cost weights and Opus-vs-Sonnet per job are unsourced; they need real token measurements. Re-check model IDs and pricing at implementation time.
 
 ### Quick Tasks Completed
@@ -249,6 +252,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-05T07:06:44.536Z
-Stopped at: Completed 03-19-PLAN.md
+Last session: 2026-12-20
+Stopped at: Phase 03 complete (UAT 3/3, verification passed), ready to plan Phase 4
 Resume file: None

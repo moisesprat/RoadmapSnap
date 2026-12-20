@@ -14,7 +14,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Tenant & Security Foundation** - Tenant isolation is enforced and proven on the real API request path (completed 2026-11-21)
 - [x] **Phase 2: Shared Core & Lite-Identical View** - Lite and SaaS share one logic core, and the SaaS roadmap view matches Lite exactly (completed 2026-11-27)
-- [ ] **Phase 3: Change Engine, Manual Editing & Lite Import** - Editors build and maintain roadmaps in the browser, or import a Lite config, through one validated write path
+- [x] **Phase 3: Change Engine, Manual Editing & Lite Import** - Editors build and maintain roadmaps in the browser, or import a Lite config, through one validated write path (completed 2026-12-20)
 - [ ] **Phase 4: Signup, Organizations & Invites** - Teams sign up on their own, get their own org and invite teammates with roles
 - [ ] **Phase 5: AI Usage Limits & Natural-Language Edits** - Editors describe changes in plain language and apply them safely, under a hard per-org AI cap
 - [ ] **Phase 6: AI Roadmap Generation & Guided Onboarding** - Roadmaps are created from a prompt, a pasted document or an uploaded file, and new orgs are guided to a starting path
@@ -128,7 +128,7 @@ Plans:
   4. A viewer sees a read-only UI, and the API rejects the viewer's writes
   5. A user can upload a Lite `config.js` and see a preview with a validation report without the file ever being executed, and on confirm gets a new roadmap that renders identically to Lite for that config
 
-**Plans**: 19/19 plans executed
+**Plans**: 19/19 plans complete
 
 Plans:
 **Wave 1**
@@ -247,7 +247,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 |-------|----------------|--------|-----------|
 | 1. Tenant & Security Foundation | 10/10 | Complete    | 2026-11-21 |
 | 2. Shared Core & Lite-Identical View | 18/18 | Complete    | 2026-11-27 |
-| 3. Change Engine, Manual Editing & Lite Import | 19/19 | In Progress | - |
+| 3. Change Engine, Manual Editing & Lite Import | 19/19 | Complete    | 2026-12-20 |
 | 4. Signup, Organizations & Invites | 0/TBD | Not started | - |
 | 5. AI Usage Limits & Natural-Language Edits | 0/TBD | Not started | - |
 | 6. AI Roadmap Generation & Guided Onboarding | 0/TBD | Not started | - |
